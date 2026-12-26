@@ -1,0 +1,33 @@
+{
+  "_说明": "节奏点与光线分段的唯一来源（E003，第 1 轮 layout 评审 L4 后改为引用 id）。这里只存地点 id、顺序、时刻说明；进度 p、时间 t、光线分段边界全部由 tools/build_layout.py 按路线弧长生成到 layout.json。规格表第 5、11 节由 tools/sync_spec.py 生成，tests/check_spec_sync.py 检查一致。",
+  "walkMinutes": 13,
+  "lightBands": [
+    {"name": "金色午后", "from": "start", "to": "huagang", "region": "孤山 → 苏堤 → 花港"},
+    {"name": "雷峰夕照", "from": "huagang", "to": "jingci", "region": "花港 → 苏堤南口 → 雷峰塔 → 净慈寺"},
+    {"name": "南屏晚钟 / 暮色", "from": "jingci", "to": "duanqiao", "region": "净慈寺 → 长桥 → 柳浪 → 湖滨"},
+    {"name": "平湖秋月", "from": "duanqiao", "to": "end", "region": "断桥 → 白堤 → 孤山"}
+  ],
+  "beats": [
+    {"id": "start", "place": "孤山", "moment": "开场：立体书翻开，西湖立起"},
+    {"id": "xilingqiao", "place": "西泠桥", "moment": "第一次上桥"},
+    {"id": "yuemiao", "place": "岳庙", "moment": "黄墙"},
+    {"id": "quyuan", "place": "曲院风荷", "moment": "荷塘曲桥：残荷、莲蓬"},
+    {"id": "sudi_north", "place": "苏堤北口", "moment": "曲桥接上苏堤，视野打开：两侧都是湖"},
+    {"id": "yadi", "place": "压堤桥", "moment": "苏堤春晓碑"},
+    {"id": "santan", "place": "三潭石塔", "moment": "湖面上三座石塔并排（已挪近到 ≤ 18 单位）"},
+    {"id": "suolan", "place": "锁澜桥", "moment": "白鹭从湖面飞过、游船靠近堤岸"},
+    {"id": "huagang", "place": "花港观鱼", "moment": "鱼池、红枫林；光开始变暖"},
+    {"id": "sudi_south", "place": "苏堤南口", "moment": "离开苏堤"},
+    {"id": "leifeng", "place": "雷峰塔", "moment": "高潮：雷峰夕照，最低最红的光"},
+    {"id": "jingci", "place": "净慈寺", "moment": "南屏晚钟：钟声，转入暮色"},
+    {"id": "changqiao", "place": "长桥", "moment": "暮色"},
+    {"id": "liulang", "place": "柳浪闻莺", "moment": "柳廊，灯笼渐亮"},
+    {"id": "qianwangci", "place": "钱王祠", "moment": "祠前牌坊、灯笼"},
+    {"id": "yongjin", "place": "涌金门", "moment": "城市一侧的灯光开始出现"},
+    {"id": "hubin", "place": "湖滨", "moment": "音乐喷泉附近的人群剪影、游船码头，蓝色暮色"},
+    {"id": "beishan", "place": "北山街", "moment": "宝石山下，保俶塔剪影最近；月亮快要升起"},
+    {"id": "duanqiao", "place": "断桥", "moment": "月亮升起（月光方向出现）"},
+    {"id": "pinghu", "place": "平湖秋月", "moment": "结尾：月光"},
+    {"id": "end", "place": "孤山", "moment": "回到起点"}
+  ]
+}
