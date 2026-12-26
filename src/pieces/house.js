@@ -1110,6 +1110,49 @@ export const HOUSES = [
             front: true
         },
         text: '茶叶'
+    },
+    {
+        id: 'xianxian',
+        name: '先贤祠',
+        style: 'tea',
+        shop: true,
+        text: '先賢祠',
+        board: {
+            text: '先賢祠',
+            w: 3.4,
+            h: 1.05,
+            font: 0.84,
+            at: [
+                1
+            ],
+            drop: 0.75
+        },
+        base: {
+            hw: 6.6,
+            hd: 4.2,
+            h: 0.65,
+            stepW: 3.4,
+            steps: 1,
+            run: 0.5
+        },
+        hall: {
+            hw: 5.0,
+            hd: 2.4,
+            h: 4.8
+        },
+        bays: 5,
+        porch: {
+            z: 1.2,
+            rad: 0.17
+        },
+        roof: {
+            kind: 'hip',
+            ...HIP,
+            out: 1.15,
+            gable: 2.2,
+            lift: 0.55,
+            side: 0.8
+        }
     }
 ];
 const WALL = {
@@ -3183,7 +3226,7 @@ export function lakeHouse(PAL, paper, seed = 1, q = {}, v = 0) {
         clothAwning(M, PAL, base, K, hw - 0.1, hd, h - 0.35, 1.05, 0.7, S.stall.cloth);
         stallGoods(M0, PAL, base, K, S.stall.goods, hd + zOff + 0.55);
     }
-    if (S.board && !S.board.upper) bigBoard(box, PAL, base, K, S.board, h - S.board.h - 0.2, hd + (S.porch ? S.porch.z + S.porch.rad + 0.12 : 0.18), 1);
+    if (S.board && !S.board.upper) bigBoard(box, PAL, base, K, S.board, h - S.board.h - 0.2 - (S.board.drop || 0), hd + (S.porch ? S.porch.z + S.porch.rad + 0.12 : 0.18), 1);
     if (S.band) M.add(rectRing(hw + 0.16, hd + 0.16, h - 0.16, hw + 0.16, hd + 0.16, h + 0.12, (pts, k, s)=>cut(`${K}bd${s}`, pts, {
             ...base,
             paint: plainP(tone(PAL.whiteWall, 0.95)),

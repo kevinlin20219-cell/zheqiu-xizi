@@ -38,6 +38,9 @@ export function createWaves(H, { W, light, dark, swell, nightLight, nightDark, n
         uLow: {
             value: 1
         },
+        uAll: {
+            value: 1
+        },
         uLite: {
             value: new THREE.Color(light)
         },
@@ -65,8 +68,8 @@ export function createWaves(H, { W, light, dark, swell, nightLight, nightDark, n
     }), f = (v)=>Number(v).toFixed(4);
     mat.onBeforeCompile = (sh)=>{
         Object.assign(sh.uniforms, U);
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aA, aB; uniform float uT, uLow; uniform vec3 uC, uLite, uDark, uSwell; uniform vec4 uBoat[' + W.lane.max + ']; uniform float uBoatL[' + W.lane.max + ']; varying vec3 vWave;').replace('#include <begin_vertex>', `float big = step(1.5, aB.z), sd = aB.z * (1.0 - big), cyc = fract(uT / mix(${f(W.period)}, ${f(W.swell.period)}, big) + aA.w), open = smoothstep(0.0, ${f(W.openBy)}, cyc) * (1.0 - smoothstep(${f(W.closeFrom)}, 1.0, cyc));
-float ed = 1.0 - smoothstep(${f(W.radius * 0.8)}, ${f(W.radius)}, distance(aA.xy, uC.xz)), px = position.x, hl = aB.x * 0.5 * (0.3 + 0.7 * open);
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aA, aB; uniform float uT, uLow, uAll; uniform vec3 uC, uLite, uDark, uSwell; uniform vec4 uBoat[' + W.lane.max + ']; uniform float uBoatL[' + W.lane.max + ']; varying vec3 vWave;').replace('#include <begin_vertex>', `float big = step(1.5, aB.z), sd = aB.z * (1.0 - big), cyc = fract(uT / mix(${f(W.period)}, ${f(W.swell.period)}, big) + aA.w), open = smoothstep(0.0, ${f(W.openBy)}, cyc) * (1.0 - smoothstep(${f(W.closeFrom)}, 1.0, cyc));
+float ed = uAll * (1.0 - smoothstep(${f(W.radius * 0.8)}, ${f(W.radius)}, distance(aA.xy, uC.xz))), px = position.x, hl = aB.x * 0.5 * (0.3 + 0.7 * open);
 vec2 rt = vec2(cos(aA.z), sin(aA.z)), up = vec2(sin(aA.z), -cos(aA.z));
 float go = (0.5 - cyc) * mix(${f(W.travel)}, ${f(W.swell.travel)}, big) - sd * ${f(W.gap)}, side = sin(uT * ${f(W.swayHz * 6.2832)} + aB.w * 6.2832) * ${f(W.sway)}, sag = mix(${f(W.sag)}, ${f(W.swell.sag)}, big) * aB.x * (1.0 - px * px) * (0.35 + 0.65 * aB.w) * (0.8 + 0.2 * sin(uT * 1.3 + aB.w * 9.0));
 vec2 wp = aA.xy + rt * (px * hl + side) + up * (go + sag + position.y * aB.y * uLow * open * ed * (1.0 - pow(abs(px), 3.0)));
@@ -88,7 +91,7 @@ vec3 transformed = vec3(wp.x, ${f(W.y)} - aB.z * 0.005, wp.y); vWave = big > 0.5
         return ((v ^ v >>> 16) >>> 0) / 4294967296;
     };
     const cells = new Map(), key = (i, j)=>(i + 32768) * 65536 + (j + 32768);
-    let at = null, t = 0;
+    let at = null, t = 0, turn = -1;
     const overPad = (x, z, rx, rz, ux, uz, e, g, sag)=>{
         for (const a of [
             -1,
@@ -187,6 +190,19 @@ vec3 transformed = vec3(wp.x, ${f(W.y)} - aB.z * 0.005, wp.y); vWave = big > 0.5
         U.uT.value = t;
         U.uC.value.copy(p);
         U.uLow.value = Math.max(1, Math.min(W.lowMax, W.lowRef / Math.max(0.02, H.camera.matrixWorld.elements[9])));
+        if (turn >= 0) {
+            turn += dt;
+            const a = W.turn[0], k = Math.min(1, turn < a ? 1 - turn / a : (turn - a) / W.turn[1]);
+            if (turn >= a && turn - dt < a) {
+                cells.clear();
+                at = null;
+            }
+            U.uAll.value = Math.max(0, k);
+            if (turn >= a + W.turn[1]) {
+                turn = -1;
+                U.uAll.value = 1;
+            }
+        }
         if (!at || Math.hypot(at[0] - p.x, at[1] - p.z) > W.cell) {
             at = [
                 p.x,
@@ -203,13 +219,20 @@ vec3 transformed = vec3(wp.x, ${f(W.y)} - aB.z * 0.005, wp.y); vWave = big > 0.5
             U.uBoatL.value[i] = q ? q[4] : 0;
         }
     };
+    const retake = ()=>{
+        if (turn < 0) turn = 0;
+    };
     return {
         update,
         lanes,
         mesh,
+        retake,
         reset: ()=>{
             t = 0;
             at = null;
+            turn = -1;
+            U.uAll.value = 1;
+            cells.clear();
         },
         setNight: (k)=>{
             U.uLite.value.copy(L0).lerp(L1, k);

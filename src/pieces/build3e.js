@@ -2131,7 +2131,10 @@ function cornerHorns(T, PAL, base, K, cx, cz, y, horn) {
 function hipSkirt(T, PAL, base, K, ax, az, y, E, rise, horn) {
     T.add(rectRing(ax + E.out, az + E.out, y - E.drop, ax - E.inset, az - E.inset, y + rise, (pts, k, s)=>cut(`${K}sk${s}`, pts, {
             ...base,
-            paint: paintTile(PAL, E.lift, E.pow, true, s ? TP.sideWarm : 0),
+            paint: paintTile(s && E.side ? {
+                ...PAL,
+                tile: tone(PAL.tile, E.side)
+            } : PAL, E.lift, E.pow, true, s && !E.side ? TP.sideWarm : 0),
             back: paintUnder(PAL),
             contact: false
         }), {

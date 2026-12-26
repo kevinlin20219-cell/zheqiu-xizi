@@ -10,8 +10,12 @@ import { benchDecor, lampCard, signDecor } from './props3c.js';
 import { build3c } from './build3c.js';
 import { hexPavilion, hexPavilionHeight, lotusPond, koiPond, KOI_POND, willowCorridor, qianwangCi, qianwangHeight, yongjinGate, yongjinHeight, fountain, crowd, QY_PAV, LOTUS_POND, CORRIDOR, QIANWANG, YONGJIN, FOUNTAIN, CROWD } from './build3e3.js';
 import { leifeng, santanRow, leifengHeight, LEIFENG, SANTAN, SANTAN_ROW, jingciHall, jingciHeight, bellTower, bellTowerHeight, pinghu, JINGCI, BELLTOWER, PINGHU } from './build3e.js';
+import * as THREE from 'three';
+import { ferryBoat, stopSign, FERRY, STOP_SIGN } from './ferry.js';
 import { archBridge, slabBridge, ARCH3D, SLAB3D, zigBridge, zigRun, dock, stepsPiece, ZIG, DOCK, STEPS, quay, quayRun, QUAY, rental, RENTAL } from './build3d.js';
 import { farVista, farVistaHeight, FAR } from './build3f.js';
+import { ISLE_MAKE, isleHeights } from './isle.js';
+import { ISLET_MAKE, isletHeights } from './islets.js';
 import { HOUSES, lakeHouse, houseHeight, houseFoot } from './house.js';
 import { gardenWallSolid, wallHeight, wallFoot } from './wall.js';
 import { SEAT, benchSolid, benchHeight } from './bench.js';
@@ -437,6 +441,34 @@ export function kinds(H, PAL, { gate3 = true, legacy = true, atlas = null, anima
                     materials: H.printed(pts2, thinRim(paintBambooT(PAL, G2, v)), {
                         cross: true,
                         res: 0.7
+                    }).map((m)=>(m.color.multiplyScalar(0.92), m))
+                }
+            };
+        }
+        if (gate3) for(let v = 0; v < 2; v++){
+            const rf = P2.rng(7100 + v * 13), hh = 10.4 * [
+                1,
+                0.88
+            ][v], O = {
+                leaf: 0.6,
+                more: 1.35,
+                tiers: 1.7
+            }, G = bambooGeomT(rf, hh, O), G2 = bambooGeomT(rf, hh * 0.84, O), pts = bambooOutlineT(G, 'bambooFineT' + v), pts2 = bambooOutlineT(G2, 'bambooFineT' + v + 'b');
+            K['bambooFineT' + v] = {
+                pts,
+                mat: H.printed(pts, thinRim(paintBambooT(PAL, G, v)), {
+                    cross: true,
+                    res: 0.7,
+                    seed: 7101 + v * 13
+                }),
+                cross: true,
+                sun: CROWN.cross,
+                second: {
+                    pts: pts2,
+                    materials: H.printed(pts2, thinRim(paintBambooT(PAL, G2, v)), {
+                        cross: true,
+                        res: 0.7,
+                        seed: 7102 + v * 13
                     }).map((m)=>(m.color.multiplyScalar(0.92), m))
                 }
             };
@@ -1277,7 +1309,8 @@ export function kinds(H, PAL, { gate3 = true, legacy = true, atlas = null, anima
                 K[key + v].back = {
                     ...b,
                     dx: 0,
-                    dz: B.back.dz
+                    dz: B.back.dz,
+                    glow: B.back.glow || 0
                 };
             }
         }
@@ -1321,6 +1354,22 @@ export function kinds(H, PAL, { gate3 = true, legacy = true, atlas = null, anima
             node: (seed)=>dock(PAL, H.paper, 0, seed),
             height: DOCK.boat.canopy[2] + 0.8,
             span: DOCK.len
+        };
+        K.ferryBoatT0 = {
+            node: (seed)=>ferryBoat(PAL, H.paper, seed),
+            height: FERRY.canopy.h * (1 + FERRY.canopy.sag) + FERRY.deck,
+            span: FERRY.half.len * 2
+        };
+        K.stopSignT0 = {
+            node: (seed)=>{
+                const n = stopSign(PAL, H.paper, '花港码头', seed), q = new THREE.Group();
+                n.rotation.y = -Math.PI / 2;
+                q.add(n);
+                q.userData = n.userData;
+                return q;
+            },
+            height: STOP_SIGN.y + STOP_SIGN.step * 4 + STOP_SIGN.pad * 2 + STOP_SIGN.roof[1],
+            span: STOP_SIGN.w
         };
         K.stepsT0 = {
             node: (seed)=>stepsPiece(PAL, H.paper, 0, seed),
@@ -1401,6 +1450,25 @@ export function kinds(H, PAL, { gate3 = true, legacy = true, atlas = null, anima
             node: (seed)=>farVista(PAL, H.paper, 'leifeng', seed),
             height: farVistaHeight('leifeng'),
             span: FAR.catalog.width * FAR.catalog.scale
+        };
+        for (const k of Object.keys(ISLE_MAKE))K[k + 'IsleT0'] = {
+            node: (seed)=>ISLE_MAKE[k](PAL, H.paper, seed, {}),
+            height: isleHeights[k](),
+            span: ({
+                lions: 9,
+                moonwall: 15,
+                wan: 16
+            })[k] || 11
+        };
+        for (const k of Object.keys(ISLET_MAKE))K[k + 'IsletT0'] = {
+            node: (seed)=>ISLET_MAKE[k](PAL, H.paper, seed, {}),
+            height: isletHeights[k](),
+            span: ({
+                huxin: 13,
+                yunshui: 13,
+                paifang: 9,
+                yiyun: 9
+            })[k] || 7
         };
         HOUSES.forEach((S, v)=>{
             K['houseT' + v] = {
@@ -2251,6 +2319,39 @@ export const LIBRARY = [
         water: true
     },
     {
+        id: 'ferryBoat',
+        name: '环湖游船（摇橹船）',
+        group: '3d',
+        type: '搭建（折段船帮 + 舱板 + 拱篷 + 长凳 + 灯笼 + 船尾摇橹船夫）',
+        variants: [
+            'ferryBoatT0'
+        ],
+        gap: 14,
+        w: 14,
+        h: [
+            4.8,
+            6.0
+        ],
+        status: '第二批·搭建',
+        water: true
+    },
+    {
+        id: 'stopSign',
+        name: '游船码头站牌',
+        group: '3d',
+        type: '搭建（折管立柱 + 双面竖牌 + 小雨檐）',
+        variants: [
+            'stopSignT0'
+        ],
+        gap: 8,
+        w: 6,
+        h: [
+            5.0,
+            6.4
+        ],
+        status: '第二批·搭建'
+    },
+    {
         id: 'steps',
         name: '台阶（石阶）',
         group: '3d',
@@ -2791,6 +2892,135 @@ export const LIBRARY = [
         status: '用户 12-24 要求·待用户看'
     },
     {
+        id: 'islePavilion',
+        name: '三潭印月·亭（开网亭、亭亭亭、御碑亭、我心相印亭）',
+        group: '3e3',
+        type: '搭建（石台 + 柱 + 挂落 + 凹曲攒尖顶；御碑亭里立碑）',
+        variants: [
+            'kaiwangIsleT0',
+            'tingtingIsleT0',
+            'steleIsleT0',
+            'xinIsleT0'
+        ],
+        gap: 13,
+        w: 11,
+        h: [
+            7.0,
+            11.2
+        ],
+        close: {
+            dist: 60,
+            y: 4
+        },
+        status: '第三批·待用户看'
+    },
+    {
+        id: 'isleWan',
+        name: '三潭印月·万字亭',
+        group: '3e3',
+        type: '搭建（卍字形台基、柱和屋顶）',
+        variants: [
+            'wanIsleT0'
+        ],
+        gap: 18,
+        w: 16,
+        h: [
+            7.5,
+            10.2
+        ],
+        close: {
+            dist: 52,
+            y: 4
+        },
+        status: '第三批·待用户看'
+    },
+    {
+        id: 'isleStones',
+        name: '三潭印月·九狮石、竹径通幽月洞门',
+        group: '3e3',
+        type: '搭建（湖石叠片；粉墙黛瓦开月洞门）',
+        variants: [
+            'lionsIsleT0',
+            'moonwallIsleT0'
+        ],
+        gap: 16,
+        w: 14,
+        h: [
+            4.0,
+            7.0
+        ],
+        close: {
+            dist: 52,
+            y: 2.6
+        },
+        status: '第三批·待用户看'
+    },
+    {
+        id: 'isletHuxin',
+        name: '湖心亭（重檐方亭、石牌坊、虫二碑）',
+        group: '3e3',
+        type: '搭建（方台基 + 一圈朱柱 + 四面格扇 + 下檐 + 歇山金瓦顶；四柱三间石牌坊；两面刻字的石碑）',
+        variants: [
+            'huxinIsletT0',
+            'paifangIsletT0',
+            'chongerIsletT0'
+        ],
+        gap: 14,
+        w: 12,
+        h: [
+            3.4,
+            11.6
+        ],
+        close: {
+            dist: 64,
+            y: 4
+        },
+        status: '第三批·待用户看'
+    },
+    {
+        id: 'isletRuan',
+        name: '阮公墩（忆芸亭、云水居、茅舍、题刻太湖石）',
+        group: '3e3',
+        type: '搭建（树皮圆笠顶六角亭；竹墙草顶的房子；题字大石和折面湖石）',
+        variants: [
+            'yiyunIsletT0',
+            'yunshuiIsletT0',
+            'maosheIsletT0',
+            'huanbiIsletT0'
+        ],
+        gap: 13,
+        w: 12,
+        h: [
+            3.0,
+            8.0
+        ],
+        close: {
+            dist: 64,
+            y: 3.4
+        },
+        status: '第三批·待用户看'
+    },
+    {
+        id: 'xianxian',
+        name: '三潭印月·先贤祠（立体）',
+        group: '3e3',
+        type: '搭建（石台基 + 三间厅堂 + 前廊 + 歇山瓦顶；门窗关着，不可进）',
+        variants: [
+            'houseT20'
+        ],
+        gap: 16,
+        w: 13,
+        h: [
+            7.0,
+            10.2
+        ],
+        close: {
+            dist: 58,
+            y: 3.5
+        },
+        status: '第三批·待用户看'
+    },
+    {
         id: 'boat',
         name: '游船',
         group: '3c2',
@@ -2868,8 +3098,9 @@ export function placeKind(H, K, k, { x, z, scale = 1, sway = 0, side = 1, extra 
     let back = null;
     if (Kd.back) {
         const B = Kd.back;
-        const cx = Math.cos(phi);
-        const sx = Math.sin(phi);
+        const by = phi + (B.glow ? extra : 0);
+        const cx = Math.cos(by);
+        const sx = Math.sin(by);
         back = H.popup(B.pts, null, {
             x: x - (sx * B.dz - cx * B.dx) * scale,
             z: z - (cx * B.dz + sx * B.dx) * scale,
@@ -2902,6 +3133,7 @@ export function placeKind(H, K, k, { x, z, scale = 1, sway = 0, side = 1, extra 
             sight: false
         } : {}
     });
+    if (back && Kd.back.glow) back.rest = main.rest;
     if (sun != null) main.group.traverse((o)=>{
         if (o.userData.openTo) o.userData.openTo(sun);
     });

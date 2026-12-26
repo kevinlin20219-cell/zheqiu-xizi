@@ -718,7 +718,9 @@ export function createHarness({ bounds = {
     const hinges = [], walk = new WalkField(walkOpts), spots = {}, lamps = [], glowers = [];
     if (walkArea) walk.block((x, z)=>x < walkArea.x0 || x > walkArea.x1 || z < walkArea.z0 || z > walkArea.z1);
     const Z_NEAR = bounds.z1 - 13;
-    const lean = P2.rng(7);
+    const lean0 = P2.rng(7);
+    let leanOwn = null;
+    const lean = ()=>(leanOwn || lean0)();
     const turn = P2.rng(11);
     let seedN = 1;
     const DEG = Math.PI / 180;
@@ -836,13 +838,13 @@ export function createHarness({ bounds = {
         }
         return stack(x, z, layers, o);
     }
-    const printed = (pts, paint, { res = 1, cross = false, holes = null, edge = 0.08, edgeColor = null, maxPx = 2048, tooth = 0.45 } = {})=>makeCard(pts, {
+    const printed = (pts, paint, { res = 1, cross = false, holes = null, edge = 0.08, edgeColor = null, maxPx = 2048, tooth = 0.45, seed = null } = {})=>makeCard(pts, {
             ...edgeColor ? {
                 edgeColor
             } : {},
             paint,
             paper,
-            seed: seedN++,
+            seed: seed ?? seedN++,
             thickness: 0.08,
             edgeWidth: edge,
             maxPx,
@@ -893,6 +895,10 @@ export function createHarness({ bounds = {
         groundAt,
         stack,
         dome,
+        leanBy: (r)=>{
+            leanOwn = r;
+        },
+        printSeed: ()=>seedN,
         printGround,
         popup,
         printed,
@@ -1599,6 +1605,27 @@ export function createHarness({ bounds = {
             }
         };
         function walkStep(dt) {
+            const ridden = H.heroDrive?.(dt);
+            if (ridden) {
+                heroPos.set(ridden.x, ridden.y, ridden.z);
+                yawRate = 0;
+                heading = wrapA(ridden.heading);
+                vel.set(0, 0, 0);
+                lean = leanV = 0;
+                moved = true;
+                walked += ridden.step || 0;
+                gait += ((ridden.gait || 0) - gait) * (1 - Math.exp(-dt * 10));
+                H.heroStride?.(walked, gait);
+                sync();
+                pose(dt);
+                if (looking) return;
+                camFollow(dt);
+                if (target.distanceTo(shadowAt) > 2) {
+                    shadowAt.copy(target);
+                    fitShadow(lights, shadowAt);
+                }
+                return;
+            }
             let ix = 0, iz = 0;
             for (const c of keys){
                 ix += KEYS[c][0];

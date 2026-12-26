@@ -157,7 +157,7 @@ export function pavilionBody(PAL, base, S) {
                 'bottom'
             ]
         })));
-    B.add(flatCard(`${K}deck`, flatPoly(n, S.base.r), {
+    B.add(flatCard(`${K}deck`, flatPoly(n, S.base.r, n % 2 ? 180 : 0), {
         ...base,
         paint: paintDeck(PAL, 0.9),
         back: 'kraft'

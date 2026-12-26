@@ -2988,7 +2988,7 @@ export function paintWillowT(PAL, G, v = 0) {
         });
     };
 }
-export function bambooGeomT(r, h = 11.5) {
+export function bambooGeomT(r, h = 11.5, { leaf = 1, more = 1, tiers = 1 } = {}) {
     const n = 4 + (r() < 0.5 ? 1 : 0), culms = [];
     for(let i = 0; i < n; i++){
         const t = (i - (n - 1) / 2) / ((n - 1) / 2), hh = h * (0.86 + r() * 0.14) * (1 - 0.1 * t * t);
@@ -3009,7 +3009,7 @@ export function bambooGeomT(r, h = 11.5) {
             c.h * s
         ], clusters = [], twigs = [];
     culms.forEach((c, ci)=>{
-        const outer = Math.abs(c.x1) > 0.6, m0 = outer ? 4 + (r() < 0.5 ? 1 : 0) : 3;
+        const outer = Math.abs(c.x1) > 0.6, m0 = Math.round((outer ? 4 + (r() < 0.5 ? 1 : 0) : 3) * tiers);
         for(let k = 0; k < m0; k++){
             const s = 0.56 + 0.36 * (k + r() * 0.4) / m0, [x, y] = at(c, s), side = outer ? (k % 3 === 2 ? -1 : 1) * Math.sign(c.x1) : k % 2 ? 1 : -1;
             const ang = (30 + r() * 15) * Math.PI / 180, len = h * (0.045 + r() * 0.025), tx = x + side * Math.sin(ang) * len, ty = y + Math.cos(ang) * len;
@@ -3020,7 +3020,7 @@ export function bambooGeomT(r, h = 11.5) {
                 ty,
                 c.w * 0.7
             ]);
-            const m = 5 + Math.floor(r() * 3);
+            const m = Math.round((5 + Math.floor(r() * 3)) * more);
             clusters.push({
                 x: tx,
                 y: ty,
@@ -3029,7 +3029,7 @@ export function bambooGeomT(r, h = 11.5) {
                     length: m
                 }, (_, j)=>[
                         side * (1.1 * j / (m - 1) - 0.35) + (r() - 0.5) * 0.08,
-                        h * (0.1 + r() * 0.03)
+                        h * leaf * (0.1 + r() * 0.03)
                     ])
             });
         }
@@ -3056,7 +3056,10 @@ export function bambooGeomT(r, h = 11.5) {
                     0.75,
                     h * 0.08
                 ]
-            ]
+            ].map(([a, L])=>[
+                    a,
+                    L * leaf
+                ])
         });
     });
     const W = Math.max(...culms.map((c)=>Math.abs(c.x1))) * 2 + h * 0.35;

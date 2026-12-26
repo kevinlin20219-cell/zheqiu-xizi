@@ -27,7 +27,7 @@ const angTo = (a, b)=>{
     if (d < -Math.PI) d += Math.PI * 2;
     return d;
 };
-export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, blockers = ()=>[], decks = ()=>[], moored = ()=>[], spans = [], keepOut = ()=>[], signSight = ()=>[], coverSight = ()=>[], viewYaw = ()=>0, waveYaw = ()=>0, padAt = ()=>9, lampAt = ()=>0, bigBoxes = ()=>[], tagFold = ()=>false, statics = ()=>[], ducks = ()=>[], props = ()=>[], trees = ()=>[], obstacles = ()=>[], beats = [], seed = 41 }) {
+export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, blockers = ()=>[], decks = ()=>[], moored = ()=>[], spans = [], keepOut = ()=>[], signSight = ()=>[], coverSight = ()=>[], viewYaw = ()=>0, waveYaw = ()=>0, padAt = ()=>9, noBoat = ()=>false, lampAt = ()=>0, bigBoxes = ()=>[], tagFold = ()=>false, statics = ()=>[], ducks = ()=>[], props = ()=>[], trees = ()=>[], obstacles = ()=>[], beats = [], seed = 41 }) {
     const r = rngOf(seed), W = LF.walkers, BT = LF.boats, len = layout.length;
     const wrap = (s)=>(s % len + len) % len;
     const dS = (a, b)=>{
@@ -1003,7 +1003,7 @@ export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, bl
         return false;
     };
     const clearWater = (x, z, rad)=>{
-        if (!layout.inWater(x, z) || hitsLm(x, z)) return false;
+        if (!layout.inWater(x, z) || noBoat(x, z) || hitsLm(x, z)) return false;
         for(let k = 0; k < 8; k++){
             const a = k * Math.PI / 4;
             const px = x + Math.cos(a) * rad, pz = z + Math.sin(a) * rad;

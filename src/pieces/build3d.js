@@ -49,7 +49,7 @@ export const SLAB3D = [
     }
 ];
 export const DECK_W = 7.2;
-const THICK = 0.08;
+export const THICK = 0.08;
 const EDGE3D = {
     edgeWidth: 0,
     edgeColor: '#4a2e1c',
@@ -1160,7 +1160,7 @@ const paintUnder = (PAL)=>(P)=>{
 const paintBacking = (PAL)=>(P)=>{
         P.fill(backingOf(PAL));
     };
-const cardOpts = (seed)=>({
+export const cardOpts = (seed)=>({
         thickness: THICK,
         ...EDGE3D,
         pxPerUnit: PRINT.ppu,
@@ -1168,7 +1168,7 @@ const cardOpts = (seed)=>({
         seed
     });
 const PRINTS = new Map();
-function cut(key, pts, opts) {
+export function cut(key, pts, opts) {
     const m = key && PRINTS.get(key);
     if (m) return makeCard(pts, {
         ...opts,

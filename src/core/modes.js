@@ -19,7 +19,7 @@ export function createModes(C, layout) {
         }),
         boat: Object.freeze({
             id: 'boat',
-            reserved: true,
+            reveal: C.revealRadius.boat,
             canStand: (x, z)=>layout.inWater(x, z)
         })
     });

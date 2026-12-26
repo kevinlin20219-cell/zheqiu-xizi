@@ -488,6 +488,19 @@ const S = {
         ankle: 0.1,
         bend: 0.66
     },
+    sit: {
+        hip: 1.5,
+        knee: 1.5,
+        lift: 0.02,
+        lean: 0.03,
+        arm: 0.72,
+        armIn: 0.05,
+        dress: [
+            1.06,
+            0.72,
+            1.24
+        ]
+    },
     pack: {
         y: 1.2,
         z: -0.455,
@@ -2130,6 +2143,46 @@ export function touristDoll(H, PAL) {
             pose(i, -b1, b1 - b2, R.lean);
         });
         for (const w of ride.wheels)w.rotation.z = -walked / R.wheelR;
+    };
+    let sit = null;
+    const SIT = S.sit, sitStride = g.userData.stride;
+    g.userData.setSitting = (on)=>{
+        sit = on ? {
+            t: 0
+        } : null;
+        if (on) return;
+        body.position.set(0, 0, 0);
+        body.rotation.set(0, 0, 0);
+        dress.scale.set(1, 1, 1);
+        under.scale.set(1, 1, 1);
+        for (const [i, a] of arms.entries()){
+            a.rotation.set(0, 0, (i ? 1 : -1) * AR.out);
+            a.scale.y = 1;
+        }
+        for (const i of [
+            0,
+            1
+        ])pose(i, 0, 0);
+        hd.rotation.x = -HR.look;
+        hd.rotation.y = 0;
+    };
+    g.userData.sitting = ()=>!!sit;
+    g.userData.stride = (walked, gait)=>{
+        if (!sit) return sitStride(walked, gait);
+        body.position.set(0, -LG.knee + SIT.lift, 0);
+        body.rotation.x = SIT.lean;
+        for (const i of [
+            0,
+            1
+        ]){
+            pose(i, -SIT.hip - SIT.lean, SIT.knee + SIT.lift * 0.3);
+            feet[i].rotation.x = 0;
+        }
+        dress.scale.set(SIT.dress[0], SIT.dress[1], SIT.dress[2]);
+        under.scale.set(SIT.dress[0], SIT.dress[1], SIT.dress[2]);
+        for (const [i, a] of arms.entries()){
+            a.rotation.set(-SIT.arm, 0, (i ? -1 : 1) * SIT.armIn);
+        }
     };
     g.userData.pitch = (a)=>{
         g.rotation.x = a;

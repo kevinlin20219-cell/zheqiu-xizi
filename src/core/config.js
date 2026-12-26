@@ -91,6 +91,27 @@ const REQUIRED = {
         'ending',
         'willow'
     ],
+    isle: [
+        'name',
+        'path',
+        'decks',
+        'dock',
+        'towers',
+        'camera',
+        'items',
+        'tags',
+        'lily',
+        'line'
+    ],
+    ferry: [
+        'line',
+        'sail',
+        'board',
+        'view',
+        'bob',
+        'wake',
+        'lamp'
+    ],
     layout: [
         'version',
         'mapScale',
@@ -169,7 +190,7 @@ export async function loadBook() {
     };
 }
 export async function loadAll() {
-    const [constants, palette, rhythm, layout, lighting, life, sound, tags, eggs, book, compose, shops, trees] = await Promise.all([
+    const [constants, palette, rhythm, layout, lighting, life, sound, tags, eggs, book, compose, shops, trees, ferry, ferryLine, isleFerry, isle, isleData] = await Promise.all([
         getJSON('src/config/constants.json'),
         getJSON('src/config/palette.json'),
         getJSON('src/config/rhythm.json'),
@@ -182,7 +203,12 @@ export async function loadAll() {
         getJSON('src/config/book.json'),
         getJSON('data/compose.json'),
         getJSON('src/config/shops.json'),
-        getJSON('src/config/trees.json')
+        getJSON('src/config/trees.json'),
+        getJSON('src/config/ferry.json'),
+        getJSON('data/ferry.json'),
+        getJSON('data/isle_ferry.json'),
+        getJSON('src/config/isle.json'),
+        getJSON('data/isle.json')
     ]);
     for (const [n, o] of Object.entries({
         constants,
@@ -194,7 +220,9 @@ export async function loadAll() {
         sound,
         tags,
         eggs,
-        book
+        book,
+        ferry,
+        isle
     }))requireKeys(n, o);
     if (!Array.isArray(compose.items) || compose.items.some((q)=>!Number.isFinite(q.x) || !Number.isFinite(q.z) || !(q.k || q.clear > 0))) throw new BootError('compose.json 格式不对：每项要有 x、z，以及件名 k 或清场半径 clear（先运行 python3 tools/compose.py build）');
     {
@@ -241,6 +269,57 @@ export async function loadAll() {
         if (miss.length) throw new BootError(`tags.json 缺少纸签介绍：${miss.join('、')}`);
         if (long.length) throw new BootError(`tags.json 介绍超过两行：${long.join('、')}`);
     }
+    {
+        const stops = (layout.docks || []).filter((d)=>d.ferry).sort((a, b)=>a.ferry - b.ferry), F = ferryLine, bad = [];
+        if (F.version !== 1 || !(F.length > 0) || F.routeLength !== layout.route.length) bad.push('版本或环湖长度不对');
+        if (!Array.isArray(F.line) || F.line.length < 100 || F.line.some((q)=>q.length !== 3 || !q.every(Number.isFinite))) bad.push('line 每点要有 x、z、环湖弧长');
+        if (!Array.isArray(F.stops) || F.stops.length !== stops.length || F.stops.some((q, i)=>q.id !== stops[i].id || Math.abs(q.s - stops[i].s) > 0.1 || !(q.at >= 0 && q.at < F.length) || i && q.at <= F.stops[i - 1].at)) bad.push('站点和 layout.docks 对不上');
+        if (bad.length) throw new BootError(`data/ferry.json 不对：${bad.join('、')}（重跑 python3 tools/build_ferry.py）`);
+    }
+    {
+        const V = ferry.sail, bad = [
+            'speed',
+            'fast',
+            'accel',
+            'brake',
+            'wait',
+            'near',
+            'reach',
+            'rise',
+            'bow',
+            'ahead',
+            'astern',
+            'every',
+            'see',
+            'push',
+            'room',
+            'berth'
+        ].filter((k)=>!(V[k] > 0));
+        if (!(V.aside >= 0)) bad.push('aside');
+        if (bad.length) throw new BootError(`ferry.json 的 sail 缺少或不是正数：${bad.join('、')}`);
+    }
+    {
+        const F = isleFerry, stops = ferryLine.stops, bad = [];
+        if (F.version !== 1 || F.routeLength !== layout.route.length || !F.isle || F.isle.id !== isle.dock.id) bad.push('版本、环湖长度或岛上的码头');
+        if (!Array.isArray(F.trips) || F.trips.length !== stops.length || F.trips.some((q, i)=>q.dock !== stops[i].id || Math.abs(q.s - stops[i].s) > 0.1 || !(q.isleAt > 0 && q.isleAt < q.length) || q.line.length < 100 || q.line.some((p)=>p.length !== 2 || !p.every(Number.isFinite)))) bad.push('航线和环湖线的码头对不上');
+        if (bad.length) throw new BootError(`data/isle_ferry.json 不对：${bad.join('、')}（重跑 python3 tools/build_ferry.py）`);
+    }
+    {
+        const I = isleData, bad = [], pts = (v, n)=>Array.isArray(v) && v.length >= n && v.every((q)=>q.length === 2 && q.every(Number.isFinite)), pond = (layout.water.channels || []).filter((c)=>c.pond);
+        if (I.version !== 1 || !pts(I.outline, 50) || !pts(I.towers, 3)) bad.push('版本、岛岸或石塔');
+        if (!Array.isArray(I.paths) || I.paths.some((p)=>!(p.w > 0) || !pts(p.pts, 2))) bad.push('小路');
+        if (!Array.isArray(I.decks) || I.decks.some((d)=>!(d.w > 0) || !pts(d.pts, 2))) bad.push('桥');
+        if (!Array.isArray(I.flora) || I.flora.some((q)=>!q.k || !Number.isFinite(q.x) || !Number.isFinite(q.z))) bad.push('树和花');
+        const FQ = isle.farIsles.isles;
+        if (!I.far || Object.keys(FQ).some((k)=>{
+            const F = I.far[k];
+            return !F || !pts(F.outline, 12) || F.paths.some((p)=>!(p.w > 0) || !pts(p.pts, 2)) || F.flora.length < 12 || !layout.water.holes.some((h)=>h.length === F.outline.length && Math.hypot(h[0][0] - F.outline[0][0], h[0][1] - F.outline[0][1]) < 0.1);
+        })) bad.push('湖心亭、阮公墩（岛岸、小路或树）');
+        if (pond.length !== I.ponds.length || !layout.water.holes.some((h)=>h.length === I.outline.length && Math.hypot(h[0][0] - I.outline[0][0], h[0][1] - I.outline[0][1]) < 0.1)) bad.push('和 layout.json 里的岛对不上');
+        const miss = Object.keys(isle.tags).filter((k)=>Array.isArray(isle.tags[k].at) && !tags.text[k]);
+        if (miss.length) bad.push(`tags.json 缺纸签介绍 ${miss.join('、')}`);
+        if (bad.length) throw new BootError(`三潭印月岛的数据不对：${bad.join('、')}（重跑 python3 tools/build_isle.py，再跑 build_layout.py、build_ferry.py）`);
+    }
     if (!constants.frozen) throw new BootError('constants.json 未冻结：关卡 0 之后只能使用冻结的比例常数');
     if (layout.version !== 1) throw new BootError(`layout.json 版本 ${layout.version} 与代码（1）不符`);
     return deepFreeze({
@@ -256,6 +335,11 @@ export async function loadAll() {
         BO: book,
         CP: compose,
         SH: shops,
-        TR: trees
+        TR: trees,
+        FE: ferry,
+        FD: ferryLine,
+        FI: isleFerry,
+        IC: isle,
+        IS: isleData
     });
 }

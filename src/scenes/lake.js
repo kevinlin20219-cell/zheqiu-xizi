@@ -23,13 +23,15 @@ import { spanPaifang, spanPaifangHeight, cardGroup } from '../pieces/build4c.js'
 import { paintWorld as paintWorld0, paintFar, paintTile, rippleYaw, padClear } from './lake-tilepaint.js';
 import { createViewDirector, ownsPose, wrap180 } from '../core/view-director.js';
 import { createLakeLife } from './lake-life.js';
+import { createFerry, dockSign, ferryLine } from './lake-ferry.js';
+import { isleGround, createIsle, yawOf } from './lake-isle.js';
 import { puppetCrowd, CROWD_PUPPETS } from '../pieces/walkers.js';
 import { createAmbient } from '../core/ambient.js';
 import { createMusic } from '../core/music.js';
 const { shade, rgba, mix } = P2;
 const CH = 48;
 const R_TILE = 150, R_MAKE = 120, R_DROP = 190, KEEP_TILES = 90, HIDE_PAST = 14;
-export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, layout, modes, book = null }) {
+export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE, FD, FI, IC, IS, layout, modes, book = null }) {
     setPages(C.texPages);
     const LG = C.lakeGround, TILE = LG.tile, TPPU = LG.farPpu, SPPU = C.groundPxPerUnit;
     const CW = await fetch(new URL('../../data/camera_walk.json', import.meta.url)).then((r)=>r.ok ? r.json() : null).catch(()=>null);
@@ -104,6 +106,28 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             radius: C.walkRadius
         }
     });
+    const ownLean = (x, z, fn)=>{
+        H.leanBy(P2.rng((Math.round(x * 13) * 73856093 ^ Math.round(z * 13) * 19349663) >>> 0 || 5));
+        lateOn = true;
+        try {
+            return fn();
+        } finally{
+            H.leanBy(null);
+            lateOn = false;
+        }
+    };
+    let lateOn = false;
+    {
+        const popup0 = H.popup, LIFT = C.lake.pieceLift;
+        H.popup = (pts, paint, o = {})=>{
+            const h = popup0(pts, paint, o);
+            if (!o.parent) {
+                const g = h.group.position, d = g.y - LIFT.base, m = lateOn ? LIFT.late : LIFT.top;
+                g.y = LIFT.base + (d % m + m) % m;
+            }
+            return h;
+        };
+    }
     H.camera.far = 900;
     H.camera.updateProjectionMatrix();
     const LL = LT.lakeLamps, lampSrc = new Set(), lampPool = [];
@@ -264,6 +288,15 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         return q.d < 8 && layout.onBridge(q.s, q.d);
     };
     const regionAt = (s)=>(L.regions.find((g)=>s >= g.from && s < g.to) || L.regions[0]).name;
+    let isleNow = false;
+    const ISL = createIsle({
+        I: IS,
+        IC,
+        PAL,
+        paper: H.paper,
+        quality: LAKE_Q
+    });
+    H.walk.block((x, z)=>ISL.solid(x, z));
     const onFlatBridgeAt = (x, z)=>{
         const q = nearRoute(x, z, 8);
         return q.d < 8 && L.bridges.some((br)=>br.kind !== 'arch' && br.kind !== 'boardwalk' && q.s >= br.from && q.s <= br.to && q.d <= br.deckWidth / 2);
@@ -612,10 +645,22 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         if (mo && mo.kind === 'pitch' && mo.yawDelta) want = (want - mo.yawDelta * mw + 360) % 360;
         return want;
     }
+    const IG = isleGround(IS, IC), paveOwn = [
+        ...paveRuns.map(()=>null),
+        ...IG.w.map((w)=>({
+                w,
+                kind: IG.kind
+            }))
+    ];
     const TD = {
         regions,
         routeRuns,
-        paveRuns,
+        laneRuns: IG.runs,
+        paveRuns: [
+            ...paveRuns,
+            ...IG.pave
+        ],
+        paveOwn,
         print: GPR,
         paveRegions: L.regions.map((r)=>[
                 r.from,
@@ -698,13 +743,14 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 fr,
                 fp
             ];
-        }),
+        }).concat(IG.lily),
         yawPts: (()=>{
             const a = [];
             for(let s = 0; s < layout.length; s += GPR.ripple.yawStep){
                 const [x, z] = layout.pointAt(s);
                 a.push(x, z, (360 - viewWant(s)) * Math.PI / 180);
             }
+            a.push(...IG.yaw);
             return new Float32Array(a);
         })()
     };
@@ -1205,6 +1251,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             ]
         }
     });
+    const printSeed = H.printSeed();
     const poleMats = [
         0,
         1,
@@ -1673,6 +1720,24 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             boatSide: away > 0 ? -1 : 1
         };
     });
+    {
+        const d = IC.dock, h = d.heading * Math.PI / 180, nx = -Math.cos(h), nz = -Math.sin(h);
+        let k = -6;
+        while(k < 30 && !(wetFast(d.at[0] + nx * k, d.at[1] + nz * k) && layout.inWater(d.at[0] + nx * k, d.at[1] + nz * k)))k += 0.5;
+        if (k >= 30) throw new Error(`码头 ${d.name}：往外 30 单位内找不到湖水`);
+        const c = k + DOCK.len / 2 - DOCKQ.overlap;
+        DOCKS.push({
+            id: d.id,
+            name: d.name,
+            ferry: true,
+            isle: true,
+            x: d.at[0] + nx * c,
+            z: d.at[1] + nz * c,
+            yaw: Math.atan2(-nx, -nz),
+            shore: 0,
+            boatSide: d.boatSide
+        });
+    }
     const RENTAL_OFF = 0.8;
     const BENCH = C.lakeFill.bench;
     const QUAYP = {
@@ -3136,6 +3201,22 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         lmFoot,
         mid: []
     } : null;
+    const FLINE = ferryLine(FD, FE.view);
+    let FR = null;
+    const LANES = [], laneNow = ()=>{
+        const k = FR ? FR.route() : 0;
+        return LANES[k] || (LANES[k] = (FR ? FR.path() : FD.line).filter((_, i)=>i % 2 === 0));
+    }, laneOf = (q)=>{
+        const k = FR ? FR.route() : 0;
+        if (q.laneK !== k) {
+            q.laneK = k;
+            q.lane = !q.lm && !q.struct && !q.label && wetFast(q.x, q.z) && laneNow().some(([a, b])=>{
+                const r = FE.sail.lane[/^boat/.test(q.k || '') ? 1 : 0];
+                return (a - q.x) * (a - q.x) + (b - q.z) * (b - q.z) < r * r;
+            });
+        }
+        return q.lane;
+    }, laneShut = (q)=>FR && (FR.on() || FR.raw.p > 0 && Math.hypot(q.x - FR.now.x, q.z - FR.now.z) < FE.sail.berth) && laneOf(q);
     const LMG = 24, lmGrid = new Map();
     for (const e of lmFoot){
         const [ex, ez, er] = e;
@@ -3508,6 +3589,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             qy
         });
     }
+    for (const m of ISL.marks){
+        const k = gk(Math.floor(m.pos[0] / CH), Math.floor(m.pos[1] / CH));
+        (landmarkAt.get(k) || landmarkAt.set(k, []).get(k)).push(m);
+    }
     for (const rt of L.rentals || []){
         const k = gk(Math.floor(rt.pos[0] / CH), Math.floor(rt.pos[1] / CH));
         (landmarkAt.get(k) || landmarkAt.set(k, []).get(k)).push({
@@ -3546,6 +3631,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         return Math.atan2(Math.sin(want - now), Math.cos(want - now));
     };
     const viewTurn = (x, z, at)=>{
+        if (at === 'isle') {
+            const d = yawOf(ISL.bearing + 180) - Math.atan2(H.camera.position.x - x, H.camera.position.z - z);
+            return Math.atan2(Math.sin(d), Math.cos(d));
+        }
         const V = at && CP.views && CP.views[at];
         let vx, vz;
         if (V) {
@@ -3561,10 +3650,26 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         const d = Math.atan2(vx, vz) - Math.atan2(H.camera.position.x - x, H.camera.position.z - z);
         return Math.atan2(Math.sin(d), Math.cos(d));
     };
+    const held = (q)=>q.fm && q.fm.kind === 'far' && !q.far && st.s < q.fm.to;
+    const faceWant = (q)=>{
+        if (!FR?.on() && (q.fix || held(q))) return (q.vy0 ?? q.vy) / DEG;
+        const mo = !FR?.on() && (farOn && q.far && MOM.find((m)=>m.id === farOn) || q.fm && q.fm.kind === 'pitch' && st.s < q.fm.to && q.fm);
+        return FR?.on() ? 360 - FR.yawBy(q.x, q.z) : viewWant(mo ? (mo.from + mo.to) / 2 : (st.s + RV.lead) % layout.length);
+    };
+    let turnGen = 0, turnTill = -1;
+    const turnOver = (h)=>{
+        const q = h.lake;
+        if (h.turnGen === turnGen || q.vy == null || q.struct || q.label || PAPER_SWAY.t.value > turnTill) return false;
+        const w = faceWant(q) * DEG - q.vy;
+        if (Math.abs(Math.atan2(Math.sin(w), Math.cos(w))) < FE.view.turnOver * DEG) return false;
+        h.turnGen = turnGen;
+        return true;
+    };
     const reface = (h)=>{
         const q = h.lake;
-        if (q.vy == null || h.p > 0.02 || q.fm && q.fm.kind === 'far' && !q.far && st.s < q.fm.to) return;
-        const mo = farOn && q.far && MOM.find((m)=>m.id === farOn) || q.fm && q.fm.kind === 'pitch' && st.s < q.fm.to && q.fm, want = viewWant(mo ? (mo.from + mo.to) / 2 : (st.s + RV.lead) % layout.length) * DEG, d = Math.atan2(Math.sin(want - q.vy), Math.cos(want - q.vy));
+        if (q.vy == null || h.p > 0.02) return;
+        if (FR?.on() && q.vy0 == null) q.vy0 = q.vy;
+        const want = faceWant(q) * DEG, d = Math.atan2(Math.sin(want - q.vy), Math.cos(want - q.vy));
         if (Math.abs(d) < RV.turnMin * DEG) return;
         const y1 = q.yaw + d;
         if (!SH_FREE.test(q.k) && !dryBase(q.x, q.z, baseOf(q.k), q.s, Math.cos(y1), -Math.sin(y1))) return;
@@ -3837,7 +3942,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             sway: /T\d$/.test(k) && C3KEYS.test(k) ? SWAY3C : swayOf(k),
             nodes
         });
-        const far = !!at && at.startsWith('far_'), vy = face == null && (far || !at) ? Math.atan2(H.camera.position.x - x, H.camera.position.z - z) + turnAt() - extra : null, fm = vy != null ? farM : null;
+        const far = !!at && at.startsWith('far_'), fix = !!at && !far && !/^lampPost/.test(k), vy = face == null && (far || !at || fix) ? Math.atan2(H.camera.position.x - x, H.camera.position.z - z) + turnAt() - extra : null, fm = vy != null && !fix ? farM : null;
         for (const h of back ? [
             back,
             main
@@ -3852,6 +3957,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 part: h === back ? 'b' : 'm',
                 cp: !!at,
                 far,
+                fix,
                 fm,
                 vy,
                 yaw: main.group.rotation.y,
@@ -4123,6 +4229,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         if (!e) return;
         const cache = LMC.get(e.id) || LMC.set(e.id, []).get(e.id);
         const t0 = performance.now();
+        if (e.lm && cache.some((n)=>n.parent)) {
+            lazy3.shift();
+            return;
+        }
         if (e.lm) {
             const tmp = [];
             prebuilding = true;
@@ -4379,7 +4489,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     const onTag = (x, z, r)=>tagCorr.some(([tx, tz, tr])=>Math.abs(tx - x) < tr + r && Math.abs(tz - z) < tr + r && Math.hypot(tx - x, tz - z) < tr + r);
     const onLmT = (x, z, r)=>onLm(x, z, r) || onTag(x, z, r);
     let towerSil = null;
+    const lateLm = (lm)=>C.lake.ownLean.kinds.includes(lm.kind) || C.lake.ownLean.ids.includes(lm.id);
     function landmarkPieces(list, lm) {
+        return lateLm(lm) ? ownLean(lm.pos[0], lm.pos[1], ()=>landmarkPieces0(list, lm)) : landmarkPieces0(list, lm);
+    }
+    function landmarkPieces0(list, lm) {
         const [x, z] = lm.pos, yaw = faceCam(), lo = {
             pxPerUnit: 14,
             effects: 0
@@ -4450,6 +4564,46 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             h.lake.yaw0 = h.group.rotation.y;
             tagHinges.add(h);
         };
+        if (lm.kind === 'isle') {
+            if (lm.tag) {
+                const n = mk(()=>tagCard(lm)), h = card(n.pts, n.paint, {
+                    x,
+                    z,
+                    yaw: yawOf(ISL.bearing + 180),
+                    res: TG.style.res,
+                    scale: lm.k || 1
+                });
+                h.lake.label = true;
+                h.lake.yaw0 = h.group.rotation.y;
+                tagHinges.add(h);
+                return;
+            }
+            Object.assign(structPut(mk(()=>{
+                const n = lm.make();
+                if (lm.glow) H.glowing(n);
+                return lm.walk ? deckWalk(n, lm.name, x, z, lm.yaw) : n;
+            }), lm.h, x, z, lm.yaw, !!lm.walk).lake, {
+                reach: lm.reach || 0,
+                night: !!lm.night
+            });
+            if (lm.lamp && !prebuilding) {
+                const T = LL.isleTower, dx = Math.sin(lm.lamp), dz = Math.cos(lm.lamp);
+                lampSrc.add({
+                    ...T,
+                    x: x + dx * T.toward,
+                    z: z + dz * T.toward,
+                    hx: x + dx * T.face,
+                    hz: z + dz * T.face,
+                    hy: T.halo,
+                    kind: 'isleTower',
+                    color: LL.color,
+                    s: x,
+                    h: list[list.length - 1],
+                    list
+                });
+            }
+            return;
+        }
         if (lm.kind === 'quay') {
             const qy = lm.qy, node = mk(()=>{
                 const n = deckWalk(quay(PAL, H.paper, qy.v, 5, {
@@ -4522,11 +4676,15 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             return;
         }
         if (lm.kind === 'dock') {
-            const dk = lm.dk, node = mk(()=>deckWalk(dock(PAL, H.paper, 0, 6, {
+            const dk = lm.dk, node = mk(()=>{
+                const n = dock(PAL, H.paper, 0, 6, {
                     ...LAKE_Q,
                     noStairs: ()=>st.mode.id === 'bike',
                     boatSide: dk.boatSide
-                }), lm.name, dk.x, dk.z, dk.yaw));
+                });
+                if (dk.ferry) n.add(dockSign(PAL, H.paper, dk, dk.isle ? ISL.bearing : layout.cameraYawAt(dk.s), dk.isle ? IC.dock.heading + FE.view.side : FLINE.lookNear(dk.x, dk.z), LAKE_Q));
+                return deckWalk(n, lm.name, dk.x, dk.z, dk.yaw);
+            });
             structPut(node, DOCK.boat.canopy[2] + 0.8, dk.x, dk.z, dk.yaw);
             return;
         }
@@ -4759,6 +4917,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 ]);
             });
         }
+        for (const q of ISL.flora)if (q.x >= x0 && q.x < x0 + CH && q.z >= z0 && q.z < z0 + CH) jobs.push(()=>ownLean(q.x, q.z, ()=>ISLE_PUT(list, q)));
         yield;
         const hold = (x, z, r, front, k)=>{
             placed.push([
@@ -5414,6 +5573,30 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         if (!t) benchTpls.set(k, t = benchSolid(PAL, H.paper, 41 + +k.slice(-1), {}, +k.slice(-1)));
         return t;
     };
+    function ISLE_PUT(list, q) {
+        if (isBenchKey(q.k)) {
+            const f = yawOf(q.yaw) - Math.atan2(H.camera.position.x - q.x, H.camera.position.z - q.z);
+            clashAdd(q.x, q.z, false, list, CLASH.tall / 2, q.k);
+            addBench(list, q.k, q.x, q.z, q.s, Math.atan2(Math.sin(f), Math.cos(f)));
+            return;
+        }
+        if (/^lampPost/.test(q.k)) {
+            const right = Math.sin((q.yaw - ISL.bearing) * DEG) > 0, had = new Set(lampSrc);
+            addPiece(list, q.k, q.x, q.z, q.s, 1, (right ? 0 : Math.PI) - LAMP_ARM, null, 1, 'isle');
+            for (const L of lampSrc)if (!had.has(L)) {
+                const { toward: to, k, color } = LL.isleLamp;
+                L.x = L.hx + Math.sin(q.yaw * DEG) * to;
+                L.z = L.hz - Math.cos(q.yaw * DEG) * to;
+                L.k = k;
+                L.color = color;
+            }
+            return;
+        }
+        const n = list.length;
+        addPiece(list, q.k, q.x, q.z, q.s, q.side, 0, null, 1, 'isle');
+        if (q.front) for(let i = n; i < list.length; i++)list[i].lake.front = true;
+        if (q.reach) for(let i = n; i < list.length; i++)list[i].lake.reach = q.reach;
+    }
     function addBench(list, k, x, z, s, turn) {
         const node = wallPool.get(k)?.pop() || cloneHouse(benchTpl(k)), h = H.popup(null, null, {
             node,
@@ -5545,11 +5728,12 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         }
         for(let i = H.hinges.length - 1; i >= 0; i--)if (kill.has(H.hinges[i])) H.hinges.splice(i, 1);
     }
+    const FAR_MORE = 40, farBlocks = new Set(ISL.flora.filter((q)=>q.reach).map((q)=>gk(Math.floor(q.x / CH), Math.floor(q.z / CH))));
     function updateChunks(x, z, budget) {
-        const ri = Math.ceil(R_MAKE / CH) + 1, ci = Math.floor(x / CH), cj = Math.floor(z / CH), want = [];
+        const ri = Math.ceil((R_MAKE + FAR_MORE) / CH) + 1, ci = Math.floor(x / CH), cj = Math.floor(z / CH), want = [];
         for(let di = -ri; di <= ri; di++)for(let dj = -ri; dj <= ri; dj++){
             const i = ci + di, j = cj + dj, d = Math.hypot((i + 0.5) * CH - x, (j + 0.5) * CH - z);
-            if (d < R_MAKE && !chunks.has(gk(i, j))) want.push([
+            if (d < R_MAKE + (farBlocks.has(gk(i, j)) ? FAR_MORE : 0) && !chunks.has(gk(i, j))) want.push([
                 d,
                 i,
                 j
@@ -5590,7 +5774,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     }
     let lakeTall = 99;
     function lakeBlocks(px, pz, x, z, mg) {
-        const K0 = LV.vista.clear, b = (layout.cameraYawAt(VD.s) + VD.off) * DEG, dx = Math.sin(b), dz = -Math.cos(b), d = (px - x) * dx + (pz - z) * dz + LV.distance, side = Math.abs((px - x) * -dz + (pz - z) * dx), hy = Math.sin(LV.pitch * DEG) * LV.distance + L.camera.targetHeight;
+        const K0 = LV.vista.clear, b = (FR.on() ? 360 - yawNow : layout.cameraYawAt(VD.s) + VD.off) * DEG, dx = Math.sin(b), dz = -Math.cos(b), d = (px - x) * dx + (pz - z) * dz + LV.distance, side = Math.abs((px - x) * -dz + (pz - z) * dx), hy = Math.sin(LV.pitch * DEG) * LV.distance + L.camera.targetHeight;
         if (d < 0 || d > LV.distance - 1) return false;
         const a = Math.atan2(Math.max(0, side - mg), d) / DEG;
         return d < K0.near && lakeTall > hy * K0.low ? 1 : a < K0.heroHalf && lakeTall > hy * (1 - d / LV.distance) ? 2 : 0;
@@ -5640,7 +5824,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         const RC = R0 * (farOn ? 1 : RV.composeK);
         const cp = H.camera.position, heroCam = Math.hypot(cp.x - x, cp.z - z) + 8;
         for (const c of chunks.values())for (const h of c.list){
-            const d = Math.hypot(h.lake.x - x, h.lake.z - z), up = raised.has(h), R = h.lake.cp ? RC : R0;
+            const d = Math.hypot(h.lake.x - x, h.lake.z - z), up = raised.has(h), R = (h.lake.cp ? RC : R0) + (h.lake.reach || 0);
             const bv = farOn && !h.lake.struct && !h.lake.label ? blocksView(h.lake.x, h.lake.z, x, z, cp, heroCam, farOn === 'lake' && up ? 0 : L.camera.farCorridor.hideMargin, blockH(h, H.camera.position)) : 0;
             if (farOn !== 'lake') h.bow = false;
             else if (h.bow && !up && !bv) {
@@ -5674,6 +5858,29 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 } else flattening.add(h);
                 continue;
             }
+            if (laneShut(h.lake) || isleK > 0.3 && ISL.inFront(h.lake, x, z, IV, up) || h.lake.night && nightK < ISL.IC.camera.moonFrom) {
+                if (up) {
+                    raised.delete(h);
+                    rising.delete(h);
+                    settle(h);
+                    H.fold(h, false, 0);
+                }
+                if (h.p < 0.05) {
+                    if (h.group.visible) vis(h, false);
+                } else flattening.add(h);
+                continue;
+            }
+            if (up && turnOver(h)) {
+                raised.delete(h);
+                settle(h);
+                h.turning = true;
+                H.fold(h, false, d / R0 * FE.view.turnRing);
+                continue;
+            }
+            if (h.turning) {
+                if (h.p > 0.02) continue;
+                h.turning = false;
+            }
             if (!up && d < R && (h.lake.struct || inFrame(h))) {
                 if (!h.group.visible && h.p > 0.02) h.reset(0);
                 if (!farOn || farOn === 'lake' || h.lake.far) reface(h);
@@ -5690,6 +5897,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         }
     }
     const BUILT = [];
+    const isleLazy = [];
     {
         const tmp = [], qv = new Set();
         prebuilding = true;
@@ -5701,6 +5909,13 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                         fn
                     }));
                 lazy3.push({
+                    id: lm.id,
+                    lm
+                });
+                continue;
+            }
+            if (lm.kind === 'isle') {
+                isleLazy.push({
                     id: lm.id,
                     lm
                 });
@@ -5718,6 +5933,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         const kill = new Set(tmp);
         for (const h of tmp)h.group.parent?.remove(h.group);
         for(let i = H.hinges.length - 1; i >= 0; i--)if (kill.has(H.hinges[i])) H.hinges.splice(i, 1);
+        lazy3.push(...isleLazy);
         BUILT.push(...tmp.map((h)=>h.group));
         if (PAGED) {
             for (const v of Object.keys(WALLS))wallTpl(+v);
@@ -5747,7 +5963,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         sway: 0.2,
         scale: C.heroScale
     });
-    const footSurface = (x, z, sf)=>sf && sf.on && sf.on.bridge ? 'path' : sf && sf.y > 0.15 ? 'wood' : (st.dist ?? 0) > SND.offRoad ? 'grass' : SND.surfaces[layout.legAt(st.s).surface] || 'grass';
+    const footSurface = (x, z, sf)=>isleNow && !(sf && sf.on && sf.on.bridge) ? ISL.onPath(x, z) ? 'path' : 'grass' : sf && sf.on && sf.on.bridge ? 'path' : sf && sf.y > 0.15 ? 'wood' : (st.dist ?? 0) > SND.offRoad ? 'grass' : SND.surfaces[layout.legAt(st.s).surface] || 'grass';
     H.setHero(heroH, {
         stride: doll.userData.stride,
         surface: footSurface
@@ -5944,8 +6160,9 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         layout,
         K,
         st,
-        waveYaw: (x, z)=>rippleYaw(TD.yawPts, x, z),
+        waveYaw: (x, z)=>FR?.on() ? FR.lookNear(x, z) * DEG : rippleYaw(TD.yawPts, x, z),
         padAt,
+        noBoat: ISL.noBoat,
         lampAt: (x, z, r)=>{
             let n = 0;
             for (const P of lampPool)if (P.intensity > 0) n = Math.max(n, (P.userData.u || 0) * Math.max(0, 1 - Math.hypot(P.position.x - x, P.position.z - z) / r));
@@ -5955,7 +6172,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         moored: ()=>nearHinges(/^boatT/, LF.boats.range, true),
         spans: DECK_SPANS,
         moment: (s)=>momentAt(s),
-        blockers: ()=>eggs.moon.visible ? lmFoot.concat(moonKeep()) : lmFoot,
+        blockers: ()=>{
+            const r = FR ? FR.rings() : [];
+            return r.length || eggs.moon.visible ? lmFoot.concat(r, eggs.moon.visible ? moonKeep() : []) : lmFoot;
+        },
         keepOut: ()=>keepArr || tagCorr,
         signSight,
         coverSight,
@@ -5973,6 +6193,37 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         beats: L.beats
     });
     lifeRing.fn = lakeLife.ring;
+    FR = createFerry(H, {
+        PAL,
+        FE,
+        FD,
+        FI,
+        IL: IC.line,
+        onIsle: ISL.near,
+        atS: ()=>st.s,
+        RP: LF.ripples,
+        line: FLINE,
+        docks: DOCKS,
+        traffic: ()=>lakeLife.boats,
+        doll,
+        C,
+        quality: LAKE_Q,
+        padAt,
+        inWater: (x, z)=>layout.inWater(x, z),
+        low: ()=>1,
+        say: (t)=>flash(t),
+        onMode: (id)=>{
+            lakeLife.waves.retake();
+            st.mode = modes[id];
+            H.speedScale = 1;
+            H.heroSteps = id === 'walk';
+            turnGen++;
+            turnTill = PAPER_SWAY.t.value + FE.view.turnFor;
+        }
+    });
+    FR.lamp.color = FE.lamp.color;
+    lampSrc.add(FR.lamp);
+    H.heroDrive = (dt)=>FR.drive(dt);
     const ambient = createAmbient(SND);
     const eggs = createEggs(H, {
         EG,
@@ -6082,7 +6333,8 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (MOVE[e.code]) keys.add(e.code);
         if (e.code === 'KeyM' && !e.repeat && !(BOOK && BOOK.busy)) toggleMap();
-        if (e.code === 'KeyB' && !e.repeat) toggleBike();
+        if (e.code === 'KeyB' && !e.repeat && !FR.press(st.mode.id === 'bike')) toggleBike();
+        if (e.code === 'KeyI' && !e.repeat) FR.pressIsle(st.mode.id === 'bike');
     });
     addEventListener('keyup', (e)=>keys.delete(e.code));
     addEventListener('blur', ()=>keys.clear());
@@ -6097,7 +6349,8 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     addEventListener('keyup', (e)=>brisk.held.delete(e.code));
     addEventListener('blur', ()=>brisk.held.clear());
     const briskStep = (dt, moving)=>{
-        const on = brisk.held.size > 0 && moving && st.mode.id !== 'bike' ? 1 : 0;
+        const on = brisk.held.size > 0 && moving && st.mode.id === 'walk' ? 1 : 0;
+        FR.setFast(brisk.held.size > 0);
         brisk.k += (on - brisk.k) * (1 - Math.exp(-dt * BR.ease));
         if (Math.abs(on - brisk.k) < 1e-3) brisk.k = on;
         brisk.far = Math.max(brisk.k, brisk.far - dt * BR.revealHold);
@@ -6346,6 +6599,34 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             g.fill();
             g.restore();
         }
+        const ferryLineStyle = ()=>{
+            const FM = MP.ferry;
+            g.strokeStyle = rgba(mcol(FM.color), FM.alpha);
+            g.lineWidth = FM.w;
+            g.setLineDash(FM.dash);
+        };
+        const ferryMark = (x, y, m)=>{
+            const u = m / 9;
+            cutPaper(()=>{
+                g.beginPath();
+                g.arc(x, y, m, 0, 6.3);
+            }, mcol('paper'), {
+                sh: 0.3
+            });
+            g.fillStyle = mcol(MP.ferry.color);
+            g.beginPath();
+            g.moveTo(x - 6.4 * u, y + 0.8 * u);
+            g.lineTo(x + 6.4 * u, y + 0.8 * u);
+            g.lineTo(x + 4.2 * u, y + 4 * u);
+            g.lineTo(x - 4.2 * u, y + 4 * u);
+            g.closePath();
+            g.fill();
+            g.beginPath();
+            g.moveTo(x - 3.6 * u, y - 0.6 * u);
+            g.quadraticCurveTo(x, y - 6 * u, x + 3.6 * u, y - 0.6 * u);
+            g.closePath();
+            g.fill();
+        };
         const cutPaper = (draw, fill, { sh = 0.32, lip = 0.1 } = {})=>{
             g.save();
             g.shadowColor = rgba(mcol('ink'), sh);
@@ -6374,6 +6655,17 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 g.closePath();
             };
         for (const h of L.water.holes)cutPaper(ringPath(h), mcol('land'));
+        for (const h of IS.ponds){
+            ringPath(h)();
+            g.fillStyle = mcol('water');
+            g.fill();
+            g.strokeStyle = rgba(mcol('ink'), 0.4);
+            g.lineWidth = 0.8;
+            g.stroke();
+        }
+        for (const h of IS.islets)cutPaper(ringPath(h), mcol('land'), {
+            sh: 0.2
+        });
         for (const rg of L.water.rings){
             ringPath(rg)();
             g.strokeStyle = rgba(mcol('ink'), 0.4);
@@ -6641,6 +6933,33 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 g.lineTo(fx - 4.6, fy + 0.6);
                 g.fill();
             }
+        }
+        {
+            const FM = MP.ferry;
+            g.save();
+            g.lineJoin = g.lineCap = 'round';
+            ferryLineStyle();
+            g.beginPath();
+            FD.line.forEach(([x, z], i)=>{
+                if (i % 6) return;
+                if (i) g.lineTo(X(x), Z(z));
+                else g.moveTo(X(x), Z(z));
+            });
+            g.closePath();
+            g.stroke();
+            g.globalAlpha = FM.isleAlpha;
+            g.lineWidth = FM.w * 0.75;
+            for (const T of FI.trips){
+                g.beginPath();
+                T.line.slice(0, Math.round(T.isleAt / T.length * T.line.length)).forEach(([x, z], i)=>{
+                    if (i % 6) return;
+                    if (i) g.lineTo(X(x), Z(z));
+                    else g.moveTo(X(x), Z(z));
+                });
+                g.stroke();
+            }
+            g.setLineDash([]);
+            g.restore();
         }
         for(let i = 0; i < P.length; i++){
             const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % P.length], n = Math.max(1, Math.ceil(Math.hypot(X(x1) - X(x0), Z(z1) - Z(z0)) / 4));
@@ -6988,6 +7307,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             });
             ICON[m.icon](m.x, m.y);
         }
+        const rentAt = [], ferryAt = [];
         for (const rt of L.rentals){
             let x = X(rt.pos[0]), y = Z(rt.pos[1]);
             {
@@ -7003,6 +7323,23 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             g.strokeStyle = mcol('paper');
             g.lineWidth = 1.5;
             g.strokeRect(x - 5, y - 5, 10, 10);
+            rentAt.push([
+                x,
+                y
+            ]);
+        }
+        for (const dk of DOCKS)if (dk.isle || FD.stops.some((q)=>q.id === dk.id)) {
+            const m = MP.ferry.mark, ux = -Math.sin(dk.yaw), uy = -Math.cos(dk.yaw);
+            let x = X(dk.x), y = Z(dk.z);
+            for(let n = 0; n < 60 && (marks.some((q)=>Math.hypot(q.x - x, q.y - y) < r * 1.55 + m + 2) || rentAt.some((q)=>Math.hypot(q[0] - x, q[1] - y) < m + 8) || ferryAt.some((q)=>Math.hypot(q[0] - x, q[1] - y) < 2 * m + 2)); n++){
+                x += ux;
+                y += uy;
+            }
+            ferryAt.push([
+                x,
+                y
+            ]);
+            ferryMark(x, y, m);
         }
         g.font = `bold ${MP.label}px ${KAI}`;
         const hit = (a, b)=>a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3], routeIn = (bx)=>{
@@ -7025,6 +7362,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                         o.y - r * 1.5,
                         o.x + r * 1.5,
                         o.y + r * 1.5
+                    ])).length + ferryAt.filter(([fx, fy])=>hit(bx, [
+                        fx - MP.ferry.mark,
+                        fy - MP.ferry.mark,
+                        fx + MP.ferry.mark,
+                        fy + MP.ferry.mark
                     ])).length + (bx[0] < 24 || bx[2] > MW - 24 || bx[1] < 84 || bx[3] > MH - 70 ? 1 : 0);
                 const sc = n * 10 + nr;
                 if (!best || sc < best.sc) best = {
@@ -7149,6 +7491,19 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             g.fillRect(x, y - 5, 10, 10);
             g.fillStyle = ink;
             g.fillText('租车点', x + 16, y);
+            x += 78;
+            ferryLineStyle();
+            g.beginPath();
+            g.moveTo(x - 2, y);
+            g.lineTo(x + 37, y);
+            g.stroke();
+            g.setLineDash([]);
+            ferryMark(x + 17, y, MP.ferry.mark);
+            g.fillStyle = ink;
+            g.font = `15px ${KAI}`;
+            g.textAlign = 'left';
+            g.textBaseline = 'middle';
+            g.fillText('游船', x + 40, y);
             x += 84;
             for (const [ic, nm] of [
                 [
@@ -7286,17 +7641,27 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     let timePick = FIXED_MOOD || AUTO || SYNC ? null : clockMood(), pickFrom = null, pickT0 = 0;
     let lapBase = 0;
     const lightS = ()=>BOOK && st.lap > lapBase && st.s < BOE.restartAt && st.travelled - lapFrom > BOE.restartAt ? layout.length - 0.01 : st.s;
+    let lightWas = null, fadeFor = CLK.fade;
     const moodNow = ()=>{
         if (FIXED_MOOD) return [
             FIXED_MOOD,
             FIXED_MOOD,
             0
         ];
+        {
+            const s = lightS();
+            if (lightWas != null && FR?.on() && !timePick && Math.abs(s - lightWas) > layout.length / 2) {
+                pickFrom = domMood(moodFor(layout.progress(lightWas)));
+                pickT0 = clockT();
+                fadeFor = FE.view.dawn;
+            }
+            lightWas = s;
+        }
         const to = timePick ? [
             timePick,
             timePick,
             0
-        ] : moodFor(layout.progress(lightS())), u = pickFrom ? Math.min(1, (clockT() - pickT0) / CLK.fade) : 1;
+        ] : moodFor(layout.progress(lightS())), u = pickFrom ? Math.min(1, (clockT() - pickT0) / fadeFor) : 1;
         if (u >= 1) {
             pickFrom = null;
             return to;
@@ -7317,6 +7682,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         const cur = moodNow();
         pickFrom = cur[2] < 0.5 ? cur[0] : cur[1];
         pickT0 = clockT();
+        fadeFor = CLK.fade;
         timePick = m === 'follow' ? null : m;
         paintPicker();
     }
@@ -7420,6 +7786,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         }
         nightK = THREE.MathUtils.lerp(LF.night[a] ?? 0, LF.night[b] ?? 0, k);
         lakeLife?.setNight(nightK);
+        FR?.setNight(nightK);
         H.windK = PAPER_SWAY.a.value = THREE.MathUtils.lerp(1, LF.sway.nightK, nightK ** LF.sway.nightPow);
     }
     const tgt = new THREE.Vector3();
@@ -7497,6 +7864,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         follow: '视角：跟着走，不自动看湖（再按 V 回到自动）'
     };
     function toggleLakeView() {
+        if (FR.on()) {
+            flash('坐船时镜头跟着船走');
+            return;
+        }
         const v = VD.cycle();
         flash(v === 'lake' && VD.wetAt(VD.s) < LV.minWet ? '视角：一直看湖（这里看不到湖，走到湖边就切过去）' : VIEW_SAY[v]);
     }
@@ -7654,8 +8025,21 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         }
         farTop.get(id).set(x, farTop.get(id).y, z);
     };
+    const vistaTower = (p, look)=>{
+        if (!FR.on()) return VD.towerAt(VD.s);
+        let b = null, bd = VS.tower.win;
+        for (const hs of farSets.values()){
+            const lm = L.landmarks.find((l)=>l.id === hs.lm), dx = lm.pos[0] - p.x, dz = lm.pos[1] - p.z, d = Math.abs(wrap180(Math.atan2(dx, -dz) / DEG - look));
+            if (d < bd && Math.hypot(dx, dz) >= VS.tower.min) {
+                bd = d;
+                b = hs.lm;
+            }
+        }
+        return b;
+    };
+    const openSea = ()=>FR.on() && FR.open() > 0.5;
     function lakeVista(p, dt, look) {
-        const tw = VD.towerAt(VD.s), hs = farSets.get(lakeSet), lm = L.landmarks.find((l)=>l.id === hs.lm), on = tw === hs.lm, true_ = Math.atan2(lm.pos[0] - p.x, p.z - lm.pos[1]) / DEG;
+        const tw = vistaTower(p, look), hs = farSets.get(lakeSet), lm = L.landmarks.find((l)=>l.id === hs.lm), on = tw === hs.lm, true_ = Math.atan2(lm.pos[0] - p.x, p.z - lm.pos[1]) / DEG;
         const want = on ? true_ : look;
         vb = dt > 0 ? vb + wrap180(want - vb) * (1 - Math.exp(-dt / VS.tau)) : want;
         const b = vb * DEG;
@@ -7671,6 +8055,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     let pitNow = C.camera.pitch, farOn = null, liftNow = 0;
     const FAR_MARGIN = 0.08, FAR_TAU = 0.3;
     const focusNow = new THREE.Vector3(), heroNdc = new THREE.Vector3(), tmpV = new THREE.Vector3();
+    let ferryP = 0, ferryK = 0, isleP = 0, isleK = 0, IV = null;
     let lensBand0 = null, lensRamp0 = null, farGain0 = null, nearGain0 = null;
     const silE = new THREE.Euler(0, 0, 0, 'YXZ'), silQ = new THREE.Quaternion();
     H.setCameraController((t, dt, { camera, target, lights, fitShadow, shadowAt, setFocus, post })=>{
@@ -7693,9 +8078,17 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             ];
         }
         const p = H.hero.group.position;
-        VD.update(dt, st.s, st.dist ?? 0);
+        VD.update(dt, st.s, st.dist ?? 0, FR.on() || isleNow);
+        {
+            const FV = FE.view, w = FR.on() ? 1 : 0;
+            ferryP = dt > 0 ? Math.max(0, Math.min(1, ferryP + (w ? dt : -dt) / FV.tau)) : w;
+            ferryK = ferryP * ferryP * (3 - 2 * ferryP);
+            isleP = dt > 0 ? Math.max(0, Math.min(1, isleP + (isleNow ? dt : -dt) / ISL.tau)) : +isleNow;
+            isleK = isleP * isleP * (3 - 2 * isleP);
+            if (isleK > 0) IV = ISL.viewAt(p.x, p.z);
+        }
         const mo = VD.m, mw = VD.w;
-        lakeP = dt > 0 ? Math.min(1, Math.max(0, lakeP + (VD.lake ? dt / LV.enter : -dt / LV.leave))) : VD.lake ? 1 : 0;
+        lakeP = dt > 0 ? Math.min(1, Math.max(0, lakeP + (VD.lake || openSea() ? dt / LV.enter : -dt / LV.leave))) : VD.lake || openSea() ? 1 : 0;
         lakeK = lakeP * lakeP * (3 - 2 * lakeP);
         const lk = lakeK * (1 - (ownsPose(mo) ? mw : 0)), fw = mw * (1 - lk);
         {
@@ -7723,16 +8116,25 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 farGain0 = post.o.farGain;
                 nearGain0 = post.o.nearGain;
             }
-            post.o.nearGain = nearGain0 * (1 + (C.camera.farHaze.nearGainK - 1) * (mo && mo.kind === 'far' ? mw : 0));
+            post.o.nearGain = nearGain0 * (1 + (C.camera.farHaze.nearGainK - 1) * (mo && mo.kind === 'far' ? mw : 0)) * (1 + ((IV ? IV.nearK : 1) - 1) * isleK);
             post.o.farGain = farGain0 * (1 - (1 - C.camera.farHaze.farGainK) * (mo && mo.kind === 'far' ? mw : 0)) * (1 - (1 - LV.vista.farGainK) * lk);
-            post.o.focusBand = lensBand0 * (1 - (1 - C.camera.farHaze.bandK) * (mo && mo.kind === 'far' ? mw : 0)) + (mo && mo.kind !== 'far' ? (C.camera.bandAdd[mo.landmark] ?? C.camera.bandAdd._) * fw : 0) + LV.bandAdd * lk;
+            post.o.focusBand = lensBand0 * (1 - (1 - C.camera.farHaze.bandK) * (mo && mo.kind === 'far' ? mw : 0)) + (mo && mo.kind !== 'far' ? (C.camera.bandAdd[mo.landmark] ?? C.camera.bandAdd._) * fw : 0) + LV.bandAdd * lk + (IV ? IV.band : 0) * isleK;
         }
         let want = (360 - layout.cameraYawAt(VD.s) + (window.__lakeYawTest || 0) + 360) % 360, pitWant = C.camera.pitch;
+        const roadYaw = want;
         const pull = (yawTo, k)=>{
             want = (want + wrap180(yawTo - want) * k + 360) % 360;
         };
+        if (ferryK > 0.002) {
+            pull(360 - FR.yaw(), FR.on() ? 1 : ferryK);
+            pitWant += (FE.view.pitch - pitWant) * ferryK;
+        }
+        if (isleK > 0.002) {
+            pull(360 - IV.bearing, isleK);
+            pitWant += (IV.pitch - pitWant) * isleK;
+        }
         if (lk > 0.002) {
-            pull(want - VD.off, lk);
+            if (!FR.on()) pull(roadYaw - VD.off, lk);
             pitWant += (LV.pitch - pitWant) * lk;
         }
         if (mo && mo.kind === 'far') {
@@ -7758,7 +8160,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 doll.userData.twist(Math.sign(w) * Math.max(on * Math.min(T2, Math.abs(w)), side));
             }
         }
-        const farId = mo && mo.kind === 'far' && mw > 0 ? mo.id : (VD.lake ? lakeK > VS.open || farOn === 'lake' : farOn === 'lake' && pitNow < VS.close) ? 'lake' : null;
+        const farId = mo && mo.kind === 'far' && mw > 0 ? mo.id : (VD.lake || openSea() ? lakeK > VS.open || farOn === 'lake' : farOn === 'lake' && pitNow < VS.close) ? 'lake' : null;
         {
             const was = snapOn;
             snapOn = !!(mo && mo.kind === 'far' && mw > SNAP.w);
@@ -7771,8 +8173,12 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 flattening.clear();
             }
         }
+        if (FR.on() && farPre && !farOn) {
+            for (const h of farSets.get(farPre))farVis(h, false);
+            farPre = null;
+        }
         {
-            const pre = !farOn && L.camera.moments.find((f)=>f.kind === 'far' && VD.s > f.from - f.ramp - SNAP.lead && VD.s <= f.from);
+            const pre = !farOn && !FR.on() && L.camera.moments.find((f)=>f.kind === 'far' && VD.s > f.from - f.ramp - SNAP.lead && VD.s <= f.from);
             if (pre && pre.id !== farPre) {
                 farPre = pre.id;
                 placeFar(pre.id, ...farSets.get(pre.id).home);
@@ -7788,7 +8194,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 farPre = null;
             }
             if (farId === 'lake') {
-                lakeSet = setOf(VD.towerAt(VD.s) || (lakeSet ? farSets.get(lakeSet).lm : 'baochu'));
+                lakeSet = setOf(vistaTower(p, (360 - want) % 360) || (lakeSet ? farSets.get(lakeSet).lm : 'baochu'));
                 const hs = farSets.get(lakeSet);
                 hs.tower = null;
                 for (const h of hs)h.reset(0);
@@ -7827,7 +8233,9 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         const b = (360 - yawNow) * DEG, { left, fwd } = L.camera.follow, kd = C.camera.distance / 66;
         const lx = -Math.cos(b), lz = -Math.sin(b), fx = Math.sin(b), fz = -Math.cos(b);
         const SV = C.camera.startView, away = Math.abs(st.travelled - lapFrom), sv = away < SV.fade * 6 ? SV.right * Math.exp(-away / SV.fade) : 0;
-        tgt.set(p.x + (lx * (left - sv) + fx * (fwd + LV.shift * lk)) * kd + landOff.x, L.camera.targetHeight, p.z + (lz * (left - sv) + fz * (fwd + LV.shift * lk)) * kd + landOff.z);
+        const fr = FE.view.right * ferryK * (1 - lk), ff = FE.view.fwd * ferryK * (1 - lk);
+        const offL = left - sv - fr, offF = fwd + ff + LV.shift * lk, sideW = offL + ((IV ? IV.left : 0) - offL) * isleK, fwdW = offF + ((IV ? IV.fwd : 0) - offF) * isleK;
+        tgt.set(p.x + (lx * sideW + fx * fwdW) * kd + landOff.x, L.camera.targetHeight, p.z + (lz * sideW + fz * fwdW) * kd + landOff.z);
         if (dt > 0) target.lerp(tgt, 1 - Math.exp(-dt / 0.3));
         else target.copy(tgt);
         {
@@ -7835,7 +8243,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             target.x = p.x + ox;
             target.z = p.z + oz;
         }
-        const yaw = yawNow * DEG, pit = pitNow * DEG, dist = C.camera.distance + (LV.distance - C.camera.distance) * lk;
+        const yaw = yawNow * DEG, pit = pitNow * DEG, dist0 = C.camera.distance + (FE.view.distance - C.camera.distance) * ferryK * (1 - lk) + (LV.distance - C.camera.distance) * lk, dist = dist0 + ((IV ? IV.distance : dist0) - dist0) * isleK;
         const place = (lift)=>{
             camera.position.set(target.x + Math.sin(yaw) * Math.cos(pit) * dist, target.y + Math.sin(pit) * dist, target.z + Math.cos(yaw) * Math.cos(pit) * dist);
             camera.lookAt(target.x, target.y + lift, target.z);
@@ -7876,6 +8284,16 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
                 k *= 0.6;
             }
         } else focusNow.set(p.x, 1.8, p.z);
+        if (isleK > 0.002 && IV.focus > 0.5) {
+            const lb = (360 - yawNow) * DEG;
+            camera.updateMatrixWorld();
+            heroNdc.set(p.x, 1.8, p.z).project(camera);
+            for(let k = isleK, i = 0; i < 8; i++, k *= 0.75){
+                focusNow.x = p.x + Math.sin(lb) * IV.focus * k;
+                focusNow.z = p.z - Math.cos(lb) * IV.focus * k;
+                if (Math.abs(tmpV.copy(focusNow).project(camera).y - heroNdc.y) <= post.o.focusBand * LV.focusKeep) break;
+            }
+        }
         if (lk > 0.002) {
             const lb = (360 - yawNow) * DEG, x0 = focusNow.x, z0 = focusNow.z;
             camera.updateMatrixWorld();
@@ -7895,7 +8313,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             for (const c of chunks.values())for (const h of c.list)if (h.group.visible && !raised.has(h) && h.p < 0.05 && blocksView(h.lake.x, h.lake.z, p.x, p.z, cp, hc, 0, farOn === 'lake' ? blockH(h, cp) : 99)) vis(h, false);
         }
     });
-    let acc = 0, frameN = 0, steerSig = null, steerOff = 0;
+    let acc = 0, frameN = 0, steerSig = null, steerOff = 0, steerOn = false;
     const chunksBusy = ()=>{
         if (planQ.length) return true;
         for (const c of chunks.values())if (c.jobs.length) return true;
@@ -7904,7 +8322,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     H.onStep((t, dt)=>{
         simT = t;
         const p = H.hero.group.position;
-        const q = layout.project(p.x, p.z, st.s, 40);
+        isleNow = !FR.on() && ISL.at(p.x, p.z);
+        const q = FR.on() ? {
+            s: FR.s(),
+            dist: 0
+        } : layout.project(p.x, p.z, st.s, 40);
         if (q.dist < 60) {
             let ds = q.s - st.s;
             if (ds < -layout.length / 2) {
@@ -7923,14 +8345,15 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             iz += MOVE[c][1];
         }
         briskStep(dt, !endLock && (AUTO || ix || iz));
-        if (endLock) window.__papercraft.steer(null);
+        if (endLock || FR.on()) window.__papercraft.steer(null);
         else if (AUTO) {
             const [ax, az] = layout.pointAt(st.s + LF.walkers.autoAhead);
             window.__papercraft.steer(ax - p.x, az - p.z);
         } else if (ix || iz) {
-            const road = 360 - layout.cameraYawAt(VD.s), sig = ix * 3 + iz;
-            if (sig !== steerSig) {
+            const road = isleNow ? 360 - ISL.bearing : 360 - layout.cameraYawAt(VD.s), sig = ix * 3 + iz;
+            if (sig !== steerSig || isleNow !== steerOn) {
                 steerSig = sig;
+                steerOn = isleNow;
                 steerOff = wrap180(yawNow - road);
             }
             const y = (road + steerOff) * DEG, ux = -Math.sin(y), uz = -Math.cos(y), rx = Math.cos(y), rz = -Math.sin(y);
@@ -7998,14 +8421,15 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             if (!holdFlat) reveal(p.x, p.z, revealR());
             tE = performance.now();
             lapModes.add(st.mode.id);
-            if (BOOK && BOOK.done && !BOOK.busy && st.travelled - lapFrom >= (ENDTEST ? 0 : BOE.minLap) * layout.length) {
+            if (BOOK && BOOK.done && !BOOK.busy && !FR.on() && st.travelled - lapFrom >= (ENDTEST ? 0 : BOE.minLap) * layout.length) {
                 const left = (BOE.restartAt - st.s + layout.length) % layout.length;
                 if (left > 0 && left < BOE.trigger) startEnding();
             }
             updateMood();
             updateLamps();
             const rt = rentalNear(p.x, p.z);
-            hud.textContent = `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}% · ${st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : ''}`;
+            const stop = FR.stopNear(p.x, p.z);
+            hud.textContent = `${FR.on() && FR.isle() ? '西湖 · 登岛线' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? '按 B 坐船回去' : `按 B 环湖 · 按 I 去${IC.dock.name}`}` : ''}`;
             drawMap();
         }
         if (tipT > 0) {
@@ -8013,6 +8437,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             if (tipT <= 0) tip.style.opacity = 0;
         }
         st.dist = q.dist;
+        FR.update(dt);
         lakeLife.update(dt);
         eggs.update(dt, nightK);
         if (dt > 0) {
@@ -8062,6 +8487,8 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         if (prof.seg.length > 4000) prof.seg.shift();
     });
     H.onRestart(()=>{
+        isleNow = false;
+        FR.reset();
         VD.reset(s0);
         lakeK = lakeP = 0;
         st.s = s0;
@@ -8091,6 +8518,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         console.warn('声音没准备好，先不出声：' + err.message);
     }
     lakeLife.setNight(0);
+    FR.setNight(0);
     heroNight();
     while(lazy3.length && lazy3[0].lm?.kind !== 'isle')pumpLazy3(BUILT);
     if (BK) BK.prewarm(K, {
@@ -8173,7 +8601,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
     };
     function startEnding() {
         if (timePick) setTimePick('follow');
-        const sec = Math.max(0, Math.round(simT - lapT0)), mode = lapModes.size > 1 ? 'both' : st.mode.id;
+        const sec = Math.max(0, Math.round(simT - lapT0)), mode = lapModes.size ? [
+            'walk',
+            'bike',
+            'boat'
+        ].filter((m)=>lapModes.has(m)).join('_') : st.mode.id;
         const text = BOOK.lines({
             sec,
             mode,
@@ -8223,6 +8655,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
             haloHold();
         }
     });
+    if (Q.has('ferry')) {
+        const i = Q.get('ferry'), isle = Q.has('isle');
+        FR.seatAt(+i > 0 ? (+i - 1) % FR.stops.length : FR.stops.reduce((b, q, k)=>Math.abs(q.s - st.s) < Math.abs(FR.stops[b].s - st.s) ? k : b, 0), +(Q.get('sail') || 0), isle);
+        heroH.reset(1);
+    }
     updateMood(true);
     window.__harness = H;
     const _bx = new THREE.Box3(), pieceBoxes = ()=>{
@@ -8386,6 +8823,13 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         return out;
     };
     window.__lake = {
+        printSeed,
+        ferry: FR,
+        isle: ISL,
+        nightNow: ()=>nightK,
+        farUp: ()=>[
+                ...farSets.values()
+            ].some((hs)=>hs.some((h)=>h.group.visible)),
         rowStat,
         padAt,
         brisk,
@@ -8526,6 +8970,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, la
         batch: BK,
         spots3c,
         prof,
+        lazyLeft: ()=>lazy3.map((e)=>e.id),
         st,
         layout,
         tiles,

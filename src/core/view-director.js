@@ -148,7 +148,7 @@ export function createViewDirector({ layout, moments, momentAt, A, LV, towers = 
     D.wetAt = (s)=>table[Math.round((s % L + L) % L / L * n) % n].wet;
     D.towerAt = (s)=>table[Math.round((s % L + L) % L / L * n) % n].tower;
     D.cycle = ()=>D.pick = VIEW_PICKS[(VIEW_PICKS.indexOf(D.pick) + 1) % VIEW_PICKS.length];
-    D.update = (dt, hs, dist)=>{
+    D.update = (dt, hs, dist, ride = false)=>{
         const d = rel(hs, D.s);
         if (dt <= 0 || Math.abs(d) > A.jump) D.reset(hs);
         else {
@@ -187,8 +187,13 @@ export function createViewDirector({ layout, moments, momentAt, A, LV, towers = 
             D.m = q.m;
             D.w = q.w * ss(D.fade);
         }
+        if (ride) {
+            D.m = null;
+            D.w = 0;
+            D.farK = 0;
+        }
         D.off = D.lakeOff(D.s);
-        D.lake = D.pick === 'lake' ? D.wetAt(D.s) >= LV.minWet : D.pick === 'auto' && zones.some(([a, b])=>D.s >= a && D.s <= b);
+        D.lake = ride ? false : D.pick === 'lake' ? D.wetAt(D.s) >= LV.minWet : D.pick === 'auto' && zones.some(([a, b])=>D.s >= a && D.s <= b);
         return D;
     };
     return D;

@@ -175,11 +175,24 @@ export class Layout {
                     polygon,
                     from: 'holes'
                 })),
-            ...(L.water.channels || []).map((c)=>({
-                    water: true,
-                    polygon: c.polygon,
-                    from: 'channels'
-                })),
+            ...(L.water.channels || []).flatMap((c)=>c.pond ? [
+                    {
+                        water: true,
+                        polygon: c.outer,
+                        from: 'pond'
+                    },
+                    ...c.islets.map((polygon)=>({
+                            water: false,
+                            polygon,
+                            from: 'islet'
+                        }))
+                ] : [
+                    {
+                        water: true,
+                        polygon: c.polygon,
+                        from: 'channels'
+                    }
+                ]),
             ...L.landStrips.map((st)=>({
                     water: false,
                     polygon: st.polygon,

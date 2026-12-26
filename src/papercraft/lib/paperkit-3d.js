@@ -523,6 +523,7 @@ export function hinge(child, { at = new THREE.Vector3(), yaw = 0, open = 1, size
         pending: false,
         open,
         onStart: null,
+        rest,
         sway: 0,
         set (o, d = h.delay) {
             h.open = o;
@@ -552,7 +553,7 @@ export function hinge(child, { at = new THREE.Vector3(), yaw = 0, open = 1, size
                 }
             }
             const p = s.step(dt);
-            pivot.rotation.x = flat + (rest - flat) * p - h.sway * Math.min(1, Math.max(0, p));
+            pivot.rotation.x = flat + (h.rest - flat) * p - h.sway * Math.min(1, Math.max(0, p));
             if (child.userData.follow) child.userData.follow(p);
             return p;
         },
