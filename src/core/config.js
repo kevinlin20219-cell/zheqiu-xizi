@@ -1,3 +1,4 @@
+import { wetKey } from './wet.js';
 const ROOT = new URL('../../', import.meta.url);
 export class BootError extends Error {
 }
@@ -189,8 +190,9 @@ export async function loadBook() {
         }
     };
 }
+const BAKING = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bakewet');
 export async function loadAll() {
-    const [constants, palette, rhythm, layout, lighting, life, sound, tags, eggs, book, compose, shops, trees, ferry, ferryLine, isleFerry, isle, isleData] = await Promise.all([
+    const [constants, palette, rhythm, layout, lighting, life, sound, tags, eggs, book, compose, shops, trees, ferry, ferryLine, isleFerry, isle, isleData, wet] = await Promise.all([
         getJSON('src/config/constants.json'),
         getJSON('src/config/palette.json'),
         getJSON('src/config/rhythm.json'),
@@ -208,7 +210,8 @@ export async function loadAll() {
         getJSON('data/ferry.json'),
         getJSON('data/isle_ferry.json'),
         getJSON('src/config/isle.json'),
-        getJSON('data/isle.json')
+        getJSON('data/isle.json'),
+        BAKING ? null : getJSON('data/wet.json')
     ]);
     for (const [n, o] of Object.entries({
         constants,
@@ -320,6 +323,12 @@ export async function loadAll() {
         if (miss.length) bad.push(`tags.json 缺纸签介绍 ${miss.join('、')}`);
         if (bad.length) throw new BootError(`三潭印月岛的数据不对：${bad.join('、')}（重跑 python3 tools/build_isle.py，再跑 build_layout.py、build_ferry.py）`);
     }
+    if (!BAKING) {
+        const W = wet, bad = [];
+        if (W.version !== 1 || !(W.w > 0) || !(W.h > 0) || !(W.ppu > 0) || !Number.isFinite(W.x0) || !Number.isFinite(W.z0) || typeof W.runs !== 'string') bad.push('格式');
+        if (W.key !== wetKey(layout)) bad.push('和 layout.json 不是同一次的（布局改过）');
+        if (bad.length) throw new BootError(`data/wet.json 不对：${bad.join('、')}（重跑 python3 tools/bake_wet.py）`);
+    }
     if (!constants.frozen) throw new BootError('constants.json 未冻结：关卡 0 之后只能使用冻结的比例常数');
     if (layout.version !== 1) throw new BootError(`layout.json 版本 ${layout.version} 与代码（1）不符`);
     return deepFreeze({
@@ -340,6 +349,7 @@ export async function loadAll() {
         FD: ferryLine,
         FI: isleFerry,
         IC: isle,
-        IS: isleData
+        IS: isleData,
+        WT: wet
     });
 }

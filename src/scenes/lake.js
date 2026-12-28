@@ -7,6 +7,7 @@ import { WALLS, gardenWallSolid, wallHeight, isSolidWall } from '../pieces/wall.
 import * as THREE from 'three';
 import { createHarness } from '../papercraft/templates/popup-3d/harness.js';
 import { moodsFor, moodAtProgress, moodTable } from '../core/light.js';
+import { unpackWet, packWet, wetKey } from '../core/wet.js';
 import { kinds, placeKind } from '../pieces/library.js';
 import { loadAtlas, loadAnimals } from '../pieces/atlas.js';
 import { touristDoll } from '../pieces/hero.js';
@@ -31,7 +32,7 @@ import { createMusic } from '../core/music.js';
 const { shade, rgba, mix } = P2;
 const CH = 48;
 const R_TILE = 150, R_MAKE = 120, R_DROP = 190, KEEP_TILES = 90, HIDE_PAST = 14;
-export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE, FD, FI, IC, IS, layout, modes, book = null }) {
+export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE, FD, FI, IC, IS, WT, layout, modes, book = null }) {
     setPages(C.texPages);
     const LG = C.lakeGround, TILE = LG.tile, TPPU = LG.farPpu, SPPU = C.groundPxPerUnit;
     const CW = await fetch(new URL('../../data/camera_walk.json', import.meta.url)).then((r)=>r.ok ? r.json() : null).catch(()=>null);
@@ -784,7 +785,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
     lowCanvas.width = Math.round((WB.x1 - WB.x0) * LPPU);
     lowCanvas.height = Math.round((WB.z1 - WB.z0) * LPPU);
     paintWorld(lowCanvas.getContext('2d'), (x)=>(x - WB.x0) * LPPU, (z)=>(z - WB.z0) * LPPU, LPPU, false);
-    const wetMask = (()=>{
+    const wetMask = WT ? unpackWet(WT) : (()=>{
         const g = lowCanvas.getContext('2d', {
             willReadFrequently: true
         }), d = g.getImageData(0, 0, lowCanvas.width, lowCanvas.height).data, W = lowCanvas.width, m = new Uint8Array(W * lowCanvas.height);
@@ -794,12 +795,23 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             5
         ].map((k)=>parseInt(WATER[0].slice(k, k + 2), 16));
         for(let i = 0; i < m.length; i++)m[i] = Math.abs(d[4 * i] - wr) + Math.abs(d[4 * i + 1] - wg) + Math.abs(d[4 * i + 2] - wb) < 24 ? 1 : 0;
+        window.__wetBake = {
+            version: 1,
+            key: wetKey(L),
+            w: W,
+            h: lowCanvas.height,
+            ppu: LPPU,
+            x0: WB.x0,
+            z0: WB.z0,
+            runs: packWet(m)
+        };
         return {
             m,
             W,
             H: lowCanvas.height
         };
     })();
+    if (wetMask.W !== lowCanvas.width || wetMask.H !== lowCanvas.height || WT && (WT.x0 !== WB.x0 || WT.z0 !== WB.z0 || WT.ppu !== LPPU)) throw new Error('data/wet.json 的大小和世界范围对不上（重跑 python3 tools/bake_wet.py）');
     const wetFast = (x, z)=>{
         const i = Math.floor((x - WB.x0) * LPPU), j = Math.floor((z - WB.z0) * LPPU);
         return i >= 0 && j >= 0 && i < wetMask.W && j < wetMask.H && wetMask.m[j * wetMask.W + i] === 1;
@@ -1260,9 +1272,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
     ].flatMap((v)=>K['lampPostT' + v] ? [].concat(K['lampPostT' + v].mat) : []).filter((m)=>m.map);
     for (const m of poleMats)m.userData.nightDim = true;
     const LOOK = (()=>{
-        const N = 48, LF = C.lakeFill, look = {}, sp = {}, LG2 = new OffscreenCanvas(N, N).getContext('2d', {
-            willReadFrequently: true
-        });
+        const N = 48, LF = C.lakeFill, look = {}, sp = {}, SUB = 4;
         const ras = (pts, mir)=>{
             let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
             for (const [x, y] of pts){
@@ -1271,17 +1281,27 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
                 y0 = Math.min(y0, y);
                 y1 = Math.max(y1, y);
             }
-            const g = LG2, k = (N - 2) / Math.max(x1 - x0, y1 - y0, 1e-6);
-            g.clearRect(0, 0, N, N);
-            g.beginPath();
-            pts.forEach(([x, y], n)=>{
-                const px = 1 + (mir ? x1 - x : x - x0) * k, py = N - 1 - (y - y0) * k;
-                if (n) g.lineTo(px, py);
-                else g.moveTo(px, py);
-            });
-            g.fill();
-            const d = g.getImageData(0, 0, N, N).data, b = new Uint8Array(N * N);
-            for(let n = 0; n < N * N; n++)b[n] = d[n * 4 + 3] > 128;
+            const k = (N - 2) / Math.max(x1 - x0, y1 - y0, 1e-6), M = N * SUB, c = new Uint8Array(N * N), b = new Uint8Array(N * N), q = pts.map(([x, y])=>[
+                    (1 + (mir ? x1 - x : x - x0) * k) * SUB,
+                    (N - 1 - (y - y0) * k) * SUB
+                ]);
+            for(let j = 0; j < M; j++){
+                const yy = j + 0.5, hit = [];
+                for(let a = 0, z = q.length - 1; a < q.length; z = a++){
+                    const [ax, ay] = q[z], [bx, by] = q[a];
+                    if (ay <= yy !== by <= yy) hit.push([
+                        ax + (yy - ay) / (by - ay) * (bx - ax),
+                        by > ay ? 1 : -1
+                    ]);
+                }
+                hit.sort((u, v)=>u[0] - v[0]);
+                let w = 0;
+                for(let n = 0; n + 1 < hit.length; n++){
+                    w += hit[n][1];
+                    if (w) for(let i = Math.max(0, Math.ceil(hit[n][0] - 0.5)); i < M && i + 0.5 < hit[n + 1][0]; i++)c[Math.floor(j / SUB) * N + Math.floor(i / SUB)]++;
+                }
+            }
+            for(let n = 0; n < N * N; n++)b[n] = c[n] * 2 > SUB * SUB ? 1 : 0;
             return b;
         };
         const iou = (a, b)=>{
