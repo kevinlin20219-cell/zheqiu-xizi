@@ -404,10 +404,32 @@ export function rippleYaw(YP, x, z) {
     }
     return best;
 }
+const mixHex = (a, b, k)=>'#' + [
+        1,
+        3,
+        5
+    ].map((i)=>Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+export function shallowBands(D) {
+    const { mid, near, fade: n, spread } = D.print.shallow, W = D.WATER, out = [];
+    for(let i = 1; i <= n; i++){
+        const t = i / n;
+        out.push([
+            mixHex(W[2], W[1], t),
+            mid[0] * (spread + (0.72 - spread) * (i - 1) / (n - 1)),
+            mid[1]
+        ]);
+    }
+    for(let i = 1; i <= 3; i++)out.push([
+        mixHex(W[1], W[0], i / 3),
+        near[0] * (1.7 - 0.35 * (i - 1)),
+        near[1]
+    ]);
+    return out;
+}
 export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
     g.fillStyle = D.LAND;
     g.fillRect(-1e5, -1e5, 2e5, 2e5);
-    const M = 20, cut = (pts)=>box ? clipPoly(pts, box.x0 - M, box.z0 - M, box.x1 + M, box.z1 + M) : pts;
+    const M = Math.max(20, ...shallowBands(D).map(([, half, amp])=>half + amp + 2)), cut = (pts)=>box ? clipPoly(pts, box.x0 - M, box.z0 - M, box.x1 + M, box.z1 + M) : pts;
     const regs = wobbled(D).map((r)=>({
             ...r,
             polygon: cut(r.polygon)
@@ -446,16 +468,8 @@ export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
         g.fillRect(-1e5, -1e5, 2e5, 2e5);
         const SW = D.print.shallow;
         g.lineJoin = 'round';
-        for (const [col, half, amp] of [
-            [
-                D.WATER[1],
-                ...SW.mid
-            ],
-            [
-                D.WATER[0],
-                ...SW.near
-            ]
-        ]){
+        for (const [col, half, amp] of shallowBands(D)){
+            const R0 = half + amp + 1, far = ([x, z], l)=>box && (x < box.x0 - R0 - l || x > box.x1 + R0 + l || z < box.z0 - R0 - l || z > box.z1 + R0 + l);
             g.strokeStyle = g.fillStyle = col;
             g.lineWidth = 2 * (half - amp) * ppu;
             poly(r.polygon);
@@ -463,7 +477,8 @@ export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
             g.beginPath();
             const P = r.polygon;
             for(let i = 0; i < P.length; i++){
-                const a = P[i], b = P[(i + 1) % P.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SW.step));
+                const a = P[i], b = P[(i + 1) % P.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / SW.step));
+                if (far(a, len)) continue;
                 for(let q = 0; q < n; q++){
                     const x = a[0] + (b[0] - a[0]) * q / n, z = a[1] + (b[1] - a[1]) * q / n, rr = (half + amp * (Math.sin(x * SW.k[0] + z * SW.k[1]) + Math.sin(z * SW.k[2] - x * SW.k[3] + 1.7)) / 2) * ppu;
                     g.moveTo(X(x) + rr, Z(z));
@@ -599,7 +614,7 @@ export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
         }
         g.restore();
     }
-    g.lineCap = 'round';
+    g.lineCap = 'butt';
     g.lineJoin = 'round';
     const inBox = ([x, z])=>!box || x > box.x0 - M && x < box.x1 + M && z > box.z0 - M && z < box.z1 + M;
     const stroke = (pts, w, col)=>{
@@ -622,6 +637,7 @@ export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
         g.stroke();
     };
     if (beforePath) beforePath();
+    g.lineCap = 'butt';
     if (detail) for (const run of D.routeRuns)stroke(run, D.pathW + 0.5, D.pathDark);
     g.lineCap = 'butt';
     if (detail) for (const q of D.laneRuns || [])stroke(q.pts, q.w + 0.5, D.pathDark);
@@ -635,7 +651,7 @@ export function paintWorld(g, X, Z, ppu, detail, box, D, beforePath = null) {
     }
     for (const cl of D.causeways)stroke(cl, D.pathW, D.page);
     if (detail && D.paveRuns && box) {
-        g.lineCap = 'round';
+        g.lineCap = 'butt';
         paintPave(g, X, Z, ppu, D, box, M);
     }
 }
@@ -653,14 +669,12 @@ export function paintFar(g, X, Z, ppu, D, wet, B) {
         g.clip();
         g.fillStyle = D.WATER[2];
         g.fillRect(0, 0, g.canvas.width, g.canvas.height);
-        g.strokeStyle = D.WATER[1];
-        g.lineWidth = 16 * ppu;
-        poly(r.polygon);
-        g.stroke();
-        g.strokeStyle = D.WATER[0];
-        g.lineWidth = 5.5 * ppu;
-        poly(r.polygon);
-        g.stroke();
+        for (const [col, half] of shallowBands(D)){
+            g.strokeStyle = col;
+            g.lineWidth = 2 * half * ppu;
+            poly(r.polygon);
+            g.stroke();
+        }
         g.restore();
     }
     for (const r of regs)if (!r.water && r.from !== 'rings') {
@@ -691,13 +705,12 @@ export function paintFar(g, X, Z, ppu, D, wet, B) {
         g.clip();
         g.fillStyle = D.WATER[2];
         g.fillRect(0, 0, g.canvas.width, g.canvas.height);
-        g.strokeStyle = D.WATER[1];
-        g.lineWidth = 16 * ppu;
-        poly(r.polygon);
-        g.stroke();
-        g.strokeStyle = D.WATER[0];
-        g.lineWidth = 5.5 * ppu;
-        g.stroke();
+        for (const [col, half] of shallowBands(D)){
+            g.strokeStyle = col;
+            g.lineWidth = 2 * half * ppu;
+            poly(r.polygon);
+            g.stroke();
+        }
         g.restore();
     }
     for (const r of regs)if (r.from === 'pond' || r.from === 'islet') {

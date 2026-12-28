@@ -387,6 +387,7 @@ export const YONGJIN = {
 export const FOUNTAIN = {
     r: 6.2,
     ppu: 24,
+    sheetPx: 1080,
     pool: [
         5.8,
         2.6,
@@ -1512,7 +1513,7 @@ export function koiPond(PAL, paper, seed = 1, q = {}) {
         ];
     };
     waterPlane(g, R, `koi:${PAL.water}:${seed}:${q.ppu || 0}${q.lotus ? ':lotus' : ''}`, S.w, S.d, q.ppu ? Math.max(S.ppuMin, Math.round(S.ppu * q.ppu / PRINT.ppu)) : S.ppu, (c2)=>{
-        const r = rng(520 + seed), wat = mix(PAL.water, PAL.waterDeep, q.lotus ? q.deep ?? 0.62 : 0.62);
+        const r = rng(520 + seed), wat = tone(mix(PAL.lakeWater || PAL.water, PAL.lakeWaterDeep || PAL.waterDeep, q.lotus ? q.deep ?? 0.62 : 0.95), 0.95);
         const blob = (k)=>{
             c2.beginPath();
             for(let i = 0; i <= 48; i++){
@@ -3102,10 +3103,38 @@ function jetDance(g, Up, jetOf, D, X0) {
     };
     return Up;
 }
+function fountainRows({ jets, r, wave }) {
+    const F = FOUNTAIN, D = F.dance;
+    return {
+        ...F,
+        r,
+        pool: [
+            r - 0.4,
+            r - 0.4,
+            F.pool[2]
+        ],
+        jets: [
+            ...F.jets,
+            ...jets.map((j)=>j.slice(0, 3))
+        ],
+        extra: F.jets.length,
+        dance: {
+            ...D,
+            amp: [
+                ...D.amp,
+                ...jets.map(()=>wave.amp)
+            ],
+            phase: [
+                ...D.phase,
+                ...jets.map((j)=>j[3])
+            ]
+        }
+    };
+}
 export function fountain(PAL, paper, seed = 1, q = {}) {
-    const S = FOUNTAIN, base = cardOpts(paper, seed, q), K = `ft:${base.pxPerUnit}:`, g = new THREE.Group(), R = faceCam(g), [pl, pd, rim] = S.pool;
+    const S = q.rows ? fountainRows(q.rows) : FOUNTAIN, base = cardOpts(paper, seed, q), K = `ft:${base.pxPerUnit}:`, g = new THREE.Group(), R = faceCam(g), [pl, pd, rim] = S.pool;
     const xEnd = S.arcX, feet = S.jets, wide = (h)=>S.thin + (1 - S.thin) * (h / S.mid.h);
-    waterPlane(g, R, PAL.water + (q.open ? ':open' : ''), 2 * S.r, 2 * S.r, S.ppu, (c2)=>{
+    waterPlane(g, R, PAL.water + (q.open ? ':open' : '') + (q.rows ? ':rows' : ''), 2 * S.r, 2 * S.r, Math.min(S.ppu, Math.floor(FOUNTAIN.sheetPx / (2 * S.r))), (c2)=>{
         const cx = S.r, r = rng(71), wat = mix(PAL.water, PAL.waterDeep, 0.5);
         if (!q.open) {
             c2.fillStyle = wat;
@@ -3498,6 +3527,24 @@ export function fountain(PAL, paper, seed = 1, q = {}) {
         });
         ring.scale.x = Fm.sx;
         Up.add(ring);
+        if (S.extra) for (const [x, z, h] of S.jets.slice(S.extra)){
+            const k = q.rows.foam * wide(h), c = sheer(cut(`${K}foam`, [
+                [
+                    -wa,
+                    0
+                ],
+                [
+                    wa,
+                    0
+                ],
+                ...top
+            ], {
+                ...wet
+            }), edge, S.sheer);
+            c.position.set(x, 0, z + 0.3);
+            c.scale.set(k, k, 1);
+            Up.add(c);
+        }
     }
     const bead = [];
     for(let i = 0; i < 10; i++)bead.push([

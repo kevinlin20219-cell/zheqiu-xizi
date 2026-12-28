@@ -273,10 +273,11 @@ export async function loadAll() {
         if (long.length) throw new BootError(`tags.json 介绍超过两行：${long.join('、')}`);
     }
     {
-        const stops = (layout.docks || []).filter((d)=>d.ferry).sort((a, b)=>a.ferry - b.ferry), F = ferryLine, bad = [];
+        const stops = (layout.docks || []).filter((d)=>d.ferry).sort((a, b)=>a.ferry - b.ferry), F = ferryLine, bad = [], shore = (F.stops || []).filter((q)=>!q.isle);
         if (F.version !== 1 || !(F.length > 0) || F.routeLength !== layout.route.length) bad.push('版本或环湖长度不对');
         if (!Array.isArray(F.line) || F.line.length < 100 || F.line.some((q)=>q.length !== 3 || !q.every(Number.isFinite))) bad.push('line 每点要有 x、z、环湖弧长');
-        if (!Array.isArray(F.stops) || F.stops.length !== stops.length || F.stops.some((q, i)=>q.id !== stops[i].id || Math.abs(q.s - stops[i].s) > 0.1 || !(q.at >= 0 && q.at < F.length) || i && q.at <= F.stops[i - 1].at)) bad.push('站点和 layout.docks 对不上');
+        if (!Array.isArray(F.stops) || shore.length !== stops.length || shore.some((q, i)=>q.id !== stops[i].id || Math.abs(q.s - stops[i].s) > 0.1) || F.stops.some((q, i)=>!(q.at >= 0 && q.at < F.length) || i && q.at <= F.stops[i - 1].at)) bad.push('站点和 layout.docks 对不上');
+        if (!Array.isArray(F.stops) || F.stops.length !== shore.length + 1 || F.stops.find((q)=>q.isle)?.id !== isle.dock.id) bad.push('环湖线要停一站三潭印月');
         if (bad.length) throw new BootError(`data/ferry.json 不对：${bad.join('、')}（重跑 python3 tools/build_ferry.py）`);
     }
     {
@@ -302,7 +303,7 @@ export async function loadAll() {
         if (bad.length) throw new BootError(`ferry.json 的 sail 缺少或不是正数：${bad.join('、')}`);
     }
     {
-        const F = isleFerry, stops = ferryLine.stops, bad = [];
+        const F = isleFerry, stops = ferryLine.stops.filter((q)=>!q.isle), bad = [];
         if (F.version !== 1 || F.routeLength !== layout.route.length || !F.isle || F.isle.id !== isle.dock.id) bad.push('版本、环湖长度或岛上的码头');
         if (!Array.isArray(F.trips) || F.trips.length !== stops.length || F.trips.some((q, i)=>q.dock !== stops[i].id || Math.abs(q.s - stops[i].s) > 0.1 || !(q.isleAt > 0 && q.isleAt < q.length) || q.line.length < 100 || q.line.some((p)=>p.length !== 2 || !p.every(Number.isFinite)))) bad.push('航线和环湖线的码头对不上');
         if (bad.length) throw new BootError(`data/isle_ferry.json 不对：${bad.join('、')}（重跑 python3 tools/build_ferry.py）`);

@@ -3,6 +3,7 @@ import { rng, rgba, shade } from 'papercraft/lib/paperkit-2d.js';
 import { mix, tone } from './build3c.js';
 import { cut, cardOpts, faceCam } from './build3e.js';
 export const FAR = {
+    hillClear: 0.1,
     layers: [
         {
             d: -3,
@@ -137,6 +138,18 @@ export const FAR = {
         }
     ],
     peak: {
+        west: {
+            h: 13,
+            slope: 7,
+            pow: 1.4,
+            shoulder: null
+        },
+        east: {
+            h: 8,
+            slope: 9,
+            pow: 1.4,
+            shoulder: null
+        },
         baochu: {
             h: 31,
             slope: 1.45,
@@ -197,6 +210,30 @@ export const FAR = {
         bush: 0.3,
         res: 0.9,
         at: {
+            west: [
+                [
+                    -150,
+                    -78
+                ],
+                [
+                    -144,
+                    12
+                ],
+                [
+                    -152,
+                    74
+                ]
+            ],
+            east: [
+                [
+                    -150,
+                    -90
+                ],
+                [
+                    -146,
+                    40
+                ]
+            ],
             leifeng: [
                 [
                     -146,
@@ -633,6 +670,90 @@ const noise1 = (seed)=>{
     };
 };
 const ID = (id)=>id === 'baochu' ? 0 : 1;
+export const SIDES = {
+    baochu: {
+        bear: [
+            318,
+            48
+        ],
+        high: [
+            0.62,
+            0.5,
+            0.42,
+            0.36,
+            1
+        ],
+        seed: 0
+    },
+    leifeng: {
+        bear: [
+            132,
+            222
+        ],
+        high: [
+            0.85,
+            0.78,
+            0.68,
+            0.6,
+            1
+        ],
+        seed: 1
+    },
+    west: {
+        bear: [
+            222,
+            318
+        ],
+        high: [
+            1.05,
+            1.05,
+            1.05,
+            1.02,
+            1
+        ],
+        seed: 2
+    },
+    east: {
+        bear: [
+            48,
+            132
+        ],
+        high: [
+            1,
+            1,
+            1,
+            0,
+            1
+        ],
+        seed: 3,
+        city: [
+            [
+                13,
+                25,
+                9,
+                17
+            ],
+            [
+                21,
+                42,
+                10,
+                18
+            ],
+            [
+                32,
+                66,
+                11,
+                20
+            ]
+        ]
+    }
+};
+export const sideAt = (bear, keep = null, hold = 0)=>{
+    const b = (bear % 360 + 360) % 360, inS = ([p, q], h)=>(b - p + h + 360) % 360 <= (q - p + 360) % 360 + 2 * h;
+    if (keep && inS(SIDES[keep].bear, hold)) return keep;
+    return Object.keys(SIDES).find((k)=>inS(SIDES[k].bear, 0));
+};
+const SD = (id)=>SIDES[id].seed;
 const taper = (x, w, o)=>{
     if (!o || !o.w) return 1;
     const t = Math.max(0, Math.min(1, (w / 2 - Math.abs(x)) / (w * FAR.catalog.taper[0])));
@@ -640,7 +761,7 @@ const taper = (x, w, o)=>{
 };
 const cone = (x, W, pow, flat = 0)=>Math.max(0, Math.min(1, (W + flat / 2 - Math.abs(x)) / W)) ** pow;
 export function ridgeGeom(id, k, o = {}) {
-    const Lr = FAR.layers[k], w = o.w || Lr.w, lv = o.lv || 1, sd = 31 + k * 7 + ID(id) * 100, n1 = noise1(sd), n2 = noise1(sd + 26), pk = FAR.peak[id], dia = Lr.dia[ID(id)] * (o.w ? Math.max(0.5, lv) : 1);
+    const Lr = FAR.layers[k], w = o.w || Lr.w, lv = o.lv || 1, sd = 31 + k * 7 + SD(id) * 100, n1 = noise1(sd), n2 = noise1(sd + 26), pk = FAR.peak[id], dia = Lr.dia[ID(id)] * (o.w ? Math.max(0.5, lv) : 1);
     const base = (x)=>{
         const u = x / Lr.w + 0.5;
         let y = lv * (Lr.level + Lr.relief * ((n1(u * Lr.swells) - 0.5) * 1.7 + (n2(u * Lr.swells * 3.3) - 0.5) * 0.45));
@@ -1294,7 +1415,7 @@ export function paintRidge(PAL, id, k, o) {
     };
 }
 export function sailGeom(id, i, o = {}) {
-    const S = FAR.sails[i], w = o.w || S.w, lv = o.lv || 1, r = rng(700 + i * 13 + ID(id) * 91), n1 = noise1(710 + i * 7 + ID(id) * 31), peaks = [];
+    const S = FAR.sails[i], w = o.w || S.w, lv = o.lv || 1, r = rng(700 + i * 13 + SD(id) * 91), n1 = noise1(710 + i * 7 + SD(id) * 31), peaks = [], hi = o.w ? 1 : SIDES[id].high[i];
     for(let j = 0; j < S.peaks; j++){
         const hp = S.relief * (0.42 + r() * 0.58);
         peaks.push([
@@ -1337,8 +1458,8 @@ export function sailGeom(id, i, o = {}) {
             const q = Math.sqrt(t * t + 0.012);
             if (q < 1) y = Math.max(y, hp * (1 - q) ** 1.25);
         }
-        const dp = S.dip && S.dip[ID(id)], sad = dp ? 1 - dp[0] * Math.exp(-((x / dp[1]) ** 2)) : 1;
-        return lv * sad * (S.level + y + S.relief * (0.2 * (n1((x / S.w + 0.5) * 11) - 0.5) + 0.1 * (n1((x / S.w + 0.5) * 29 + 7) - 0.5)));
+        const dp = SD(id) < 2 && S.dip && S.dip[ID(id)], sad = dp ? 1 - dp[0] * Math.exp(-((x / dp[1]) ** 2)) : 1;
+        return lv * hi * sad * (S.level + y + S.relief * (0.2 * (n1((x / S.w + 0.5) * 11) - 0.5) + 0.1 * (n1((x / S.w + 0.5) * 29 + 7) - 0.5)));
     };
     const line = (x)=>body(x) + lv * S.bump[0] * Math.abs(Math.sin(x / S.bump[1] * Math.PI + i)) ** 0.7;
     return {
@@ -1375,10 +1496,19 @@ export const sailOutline = (id, i, o)=>sailPts(sailGeom(id, i, o));
 const sailBase = (PAL, i)=>mix(mix(shade(mix(mix(PAL.waterDeep, PAL.evergreen, 0.15), PAL.stone, 0.15), FAR.sailTone[0]), shade(layerBase(PAL, 2), FAR.sailTone[1]), FAR.sailTone[2][i]), PAL.ochre, FAR.sailWarm[i]);
 export const farTreeFeet = [];
 export const farCastCam = (id)=>FAR.cast.cam[ID(id)];
-function castLine(id, i) {
-    const [dc, lc, hc] = FAR.cast.cam[ID(id)], F = i ? sailGeom(id, i - 1) : ridgeGeom(id, 0), t = (FAR.sails[i].d - dc) / ((i ? FAR.sails[i - 1].d : FAR.layers[0].d) - dc);
+function castLine(id, i, ridge = id) {
+    const [dc, lc, hc] = FAR.cast.cam[ID(id)], F = i ? sailGeom(id, i - 1) : ridgeGeom(ridge, 0), t = (FAR.sails[i].d - dc) / ((i ? FAR.sails[i - 1].d : FAR.layers[0].d) - dc);
     return (x)=>hc + (F.line(lc + (x - lc) / t) - hc) * t;
 }
+const bareFeet = (id)=>{
+    const lo = [
+        'west',
+        'east'
+    ].map((q)=>castLine(id, 0, q));
+    return (t)=>t.y - Math.min(...lo.map((f)=>f(t.x))) > FAR.hillClear * t.dia;
+};
+const farHang = {};
+export const farTreeOnHill = (id)=>farHang[id] ?? -1;
 export function paintSail(PAL, id, i, o) {
     const G = sailGeom(id, i, o), S = G.S, c = sailBase(PAL, i), top = G.lv * (S.level + S.relief);
     return (P)=>{
@@ -1432,14 +1562,14 @@ export function paintSail(PAL, id, i, o) {
                 g.closePath();
                 g.fill();
             }
-            if (i < RL.treesOn) {
+            if (i < RL.treesOn && (o && o.w || SIDES[id].high[i + 1])) {
                 const r3 = rng(2600 + i * 29 + ID(id) * 67), hues = [
                     PAL.evergreen,
                     PAL.persimmon,
                     PAL.moss,
                     PAL.evergreen,
                     PAL.ochre
-                ], L = [], ground = [], CF = o && o.w ? null : castLine(id, i);
+                ], L = [], ground = [], CF = o && o.w ? null : castLine(id, i), HL = CF && !i && (id === 'baochu' || id === 'leifeng') ? bareFeet(id) : null;
                 for(let row = 0; row < T.rows; row++)for(let x = -G.w / 2 + r3() * T.gap; x < G.w / 2; x += T.gap * (0.7 + r3() * 0.8)){
                     const gv = n2((x / S.w + 0.5) * T.grove[0] + row * 3.7);
                     if (gv < T.grove[1] + T.grove[2] * i * 0.5) continue;
@@ -1503,6 +1633,11 @@ export function paintSail(PAL, id, i, o) {
                             z: 0
                         });
                     }
+                }
+                if (HL) {
+                    const n = L.length;
+                    for(let q = n - 1; q >= 0; q--)if (HL(L[q])) L.splice(q, 1);
+                    farHang[id] = L.filter(HL).length;
                 }
                 ground.forEach((f)=>f());
                 L.sort((p, q)=>p.row - q.row || q.z - p.z || q.y - p.y);
@@ -1718,6 +1853,176 @@ export const paintMid = (PAL, ox = 0)=>(P)=>{
                 g.lineTo(x + R() - 0.5, M.bank * (0.7 + R() * 0.5));
                 g.stroke();
             }
+        });
+    };
+function cityGeom(i) {
+    const S = FAR.sails[i], [lo, hi, wa, wb] = SIDES.east.city[i], r = rng(5200 + i * 37), n = noise1(5300 + i * 11), B = [];
+    let x = -S.w / 2;
+    while(x < S.w / 2){
+        const w = wa + r() * (wb - wa), tall = n((x / S.w + 0.5) * 13), h = lo + (hi - lo) * Math.min(1, Math.max(0, tall * 0.8 + r() * 0.35 - 0.08)), q = r();
+        B.push({
+            x,
+            w,
+            h,
+            kind: h > lo + (hi - lo) * 0.62 ? q < 0.45 ? 'step' : q < 0.7 ? 'spire' : 'slant' : q < 0.7 ? 'flat' : 'step',
+            q: r()
+        });
+        x += w + (r() < 0.22 ? 1.5 + r() * 4 : 0);
+    }
+    return {
+        S,
+        i,
+        B,
+        base: lo * 0.55
+    };
+}
+const cityTop = ({ x, w, h, kind })=>kind === 'step' ? [
+        [
+            x,
+            h * 0.84
+        ],
+        [
+            x + w * 0.2,
+            h * 0.84
+        ],
+        [
+            x + w * 0.2,
+            h
+        ],
+        [
+            x + w * 0.8,
+            h
+        ],
+        [
+            x + w * 0.8,
+            h * 0.84
+        ],
+        [
+            x + w,
+            h * 0.84
+        ]
+    ] : kind === 'slant' ? [
+        [
+            x,
+            h * 0.88
+        ],
+        [
+            x + w,
+            h
+        ]
+    ] : kind === 'spire' ? [
+        [
+            x,
+            h * 0.9
+        ],
+        [
+            x + w * 0.42,
+            h * 0.95
+        ],
+        [
+            x + w * 0.47,
+            h * 1.12
+        ],
+        [
+            x + w * 0.53,
+            h * 1.12
+        ],
+        [
+            x + w * 0.58,
+            h * 0.95
+        ],
+        [
+            x + w,
+            h * 0.9
+        ]
+    ] : [
+        [
+            x,
+            h
+        ],
+        [
+            x + w,
+            h
+        ]
+    ];
+export function cityOutline(i) {
+    const { S, B, base } = cityGeom(i), pts = [
+        [
+            -S.w / 2,
+            0
+        ]
+    ];
+    for (const b of B){
+        pts.push([
+            b.x,
+            base
+        ], ...cityTop(b), [
+            b.x + b.w,
+            base
+        ]);
+    }
+    const e = Math.max(S.w / 2, B[B.length - 1].x + B[B.length - 1].w);
+    pts.push([
+        e + 0.1,
+        base
+    ], [
+        e + 0.1,
+        0
+    ]);
+    return pts.filter((p, k)=>!k || Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) > 1e-3);
+}
+export const paintCity = (PAL, i)=>(P)=>{
+        const { S, B } = cityGeom(i), far = i / 2, sky = mix(PAL.stone, PAL.cream, 0.45), cols = [
+            PAL.whiteWall,
+            PAL.stone,
+            mix(PAL.ochre, PAL.cream, 0.5),
+            mix(PAL.tile, PAL.stone, 0.5),
+            mix(PAL.waterDeep, PAL.stone, 0.4)
+        ].map((c)=>mix(shade(c, -0.12), sky, 0.18 + far * 0.42)), r = rng(5600 + i * 7);
+        P.fill(cols[1]);
+        const wins = [], glow = [];
+        P.draw((g)=>{
+            for (const b of B){
+                const c = cols[Math.floor(b.q * cols.length)], T = cityTop(b);
+                g.fillStyle = c;
+                g.beginPath();
+                g.moveTo(b.x, -1);
+                for (const [x, y] of T)g.lineTo(x, y);
+                g.lineTo(b.x + b.w, -1);
+                g.closePath();
+                g.fill();
+                g.save();
+                g.clip();
+                g.fillStyle = shade(c, -0.13);
+                g.fillRect(b.x + b.w * 0.72, -1, b.w, b.h * 1.3);
+                const st = 2.6, sw = 1.9;
+                for(let y = 3; y < b.h * 0.82 - 1.5; y += st)for(let x = b.x + 1.1; x < b.x + b.w - 1.6; x += sw){
+                    const k = r();
+                    g.fillStyle = shade(c, k < 0.5 ? -0.24 : -0.32);
+                    g.fillRect(x, y, 0.95, 1.35);
+                    if (k > 0.66) glow.push([
+                        x,
+                        y
+                    ]);
+                }
+                g.restore();
+                g.strokeStyle = rgba(PAL.cream, 0.75 - far * 0.3);
+                g.lineWidth = 0.5;
+                g.beginPath();
+                T.forEach(([x, y], k)=>k ? g.lineTo(x, y - 0.25) : g.moveTo(x, y - 0.25));
+                g.stroke();
+                g.strokeStyle = rgba(PAL.ink, 0.28 - far * 0.12);
+                g.lineWidth = 0.35;
+                g.beginPath();
+                g.moveTo(b.x + b.w, 0);
+                g.lineTo(b.x + b.w, T[T.length - 1][1]);
+                g.stroke();
+            }
+        });
+        P.glow((g)=>{
+            g.globalAlpha = 0.85 - far * 0.35;
+            g.fillStyle = mix(PAL.gamboge, PAL.cream, 0.35);
+            for (const [x, y] of glow)g.fillRect(x, y, 0.95, 1.35);
         });
     };
 const sym = (L)=>[

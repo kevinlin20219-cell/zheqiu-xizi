@@ -17,14 +17,14 @@ import { unifyCards, unifyMats, unifyStats, CARD_LIGHT } from '../core/card-unif
 import { createEggs } from './lake-eggs.js';
 import { archBridge, ARCH3D, slabBridge, SLAB3D, slabDims, LAKE_Q, zigBridge, zigMiter, ZIG, DECK_W, dock, DOCK, quay, QUAY, rental, RENTAL, rentalBike, apronMat } from '../pieces/build3d.js';
 import { hexPavilion, hexPavilionHeight, lotusPond, koiPond, KOI_POND, willowCorridor, qianwangCi, qianwangHeight, yongjinGate, yongjinHeight, fountain, crowd, LAKE_Q3E3, QY_PAV, LOTUS_POND, CORRIDOR, QIANWANG, YONGJIN, FOUNTAIN, CROWD } from '../pieces/build3e3.js';
-import { FAR, farTower, farTowerTop, ridgeOutline, paintRidge, sailOutline, paintSail, mistOutline, paintMist, midOutline, paintMid } from '../pieces/build3f.js';
+import { FAR, farTower, farTowerTop, ridgeOutline, paintRidge, sailOutline, paintSail, mistOutline, paintMist, midOutline, paintMid, SIDES, sideAt, cityOutline, paintCity } from '../pieces/build3f.js';
 import { leifeng, santan, leifengHeight, leifengRadius, SANTAN, LAKE_Q3E, LAKE_Q3E2, jingciHall, bellTower, pinghu, jingciHeight, bellTowerHeight, JINGCI, BELLTOWER, PINGHU, PRINT_MISFIT } from '../pieces/build3e.js';
 import { build3c } from '../pieces/build3c.js';
 import { spanPaifang, spanPaifangHeight, cardGroup } from '../pieces/build4c.js';
 import { paintWorld as paintWorld0, paintFar, paintTile, rippleYaw, padClear } from './lake-tilepaint.js';
 import { createViewDirector, ownsPose, wrap180 } from '../core/view-director.js';
 import { createLakeLife } from './lake-life.js';
-import { createFerry, dockSign, ferryLine } from './lake-ferry.js';
+import { createFerry, dockSign, ferryLine, seaOf } from './lake-ferry.js';
 import { isleGround, createIsle, yawOf } from './lake-isle.js';
 import { puppetCrowd, CROWD_PUPPETS } from '../pieces/walkers.js';
 import { createAmbient } from '../core/ambient.js';
@@ -307,11 +307,11 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
     const B = L.bounds;
     H.walk.block((x, z)=>x < B.minX || x > B.maxX || z < B.minZ || z > B.maxZ);
     const regions = layout.groundRegions();
-    const WATER = [
+    const WATER = WT ? [
         PAL.lakeWater,
         PAL.lakeWaterMid,
         PAL.lakeWaterDeep
-    ], LAND = shade(P2.mix(PAL.groundLight, PAL.moss, C.groundPrint.lawn.mix), C.groundPrint.lawn.shade), CAUSE = shade(LAND, 0.04);
+    ] : C.wetBakeInk, LAND = shade(P2.mix(PAL.groundLight, PAL.moss, C.groundPrint.lawn.mix), C.groundPrint.lawn.shade), CAUSE = shade(LAND, 0.04);
     const ARCHES = L.bridges.filter((br)=>br.kind === 'arch');
     const CQ = {
         variant: 1,
@@ -503,6 +503,12 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             }
         ] : []
     ];
+    const noStub = (r)=>{
+        const q = r.slice(), near = (a, b)=>Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.3;
+        while(q.length > 2 && near(q[q.length - 1], q[q.length - 2]))q.splice(q.length - 2, 1);
+        while(q.length > 2 && near(q[0], q[1]))q.splice(1, 1);
+        return q;
+    };
     const routeRuns = (()=>{
         const runs = [];
         let run = [];
@@ -524,7 +530,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             run.push(P[i % NP]);
         }
         if (run.length) runs.push(run);
-        return runs;
+        return runs.map(noStub);
     })();
     const cwLine = (cw)=>{
         const cl = cw.centerline;
@@ -816,7 +822,32 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         const i = Math.floor((x - WB.x0) * LPPU), j = Math.floor((z - WB.z0) * LPPU);
         return i >= 0 && j >= 0 && i < wetMask.W && j < wetMask.H && wetMask.m[j * wetMask.W + i] === 1;
     };
+    const farInk = ()=>{
+        const sh = H.paper.sheet, c = document.createElement('canvas');
+        c.width = c.height = 256;
+        const g = c.getContext('2d', {
+            willReadFrequently: true
+        });
+        g.drawImage(sh, 0, 0, 256, 256, 0, 0, 256, 256);
+        const d = g.getImageData(0, 0, 256, 256).data, m = [
+            0,
+            0,
+            0
+        ];
+        for(let i = 0; i < d.length; i += 4)for(let k = 0; k < 3; k++)m[k] += d[i + k];
+        return `rgb(${m.map((v)=>Math.round(v / (d.length / 4))).join(',')})`;
+    };
     paintFar(lowCanvas.getContext('2d'), (x)=>(x - WB.x0) * LPPU, (z)=>(z - WB.z0) * LPPU, LPPU, TD, wetFast, WB);
+    {
+        const g = lowCanvas.getContext('2d');
+        g.save();
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalCompositeOperation = 'multiply';
+        g.globalAlpha = GPR.sheetAlpha;
+        g.fillStyle = farInk();
+        g.fillRect(0, 0, lowCanvas.width, lowCanvas.height);
+        g.restore();
+    }
     {
         const tex = new THREE.CanvasTexture(lowCanvas);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -3041,8 +3072,35 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
                         Math.atan2(FX0 - x, FZ0 - z) + da
                     ];
                 }).filter(Boolean);
+                const FR0 = C.lakeFill.fountain.rows, tx = (ax - rx) / tl, tz = (az - rz) / tl, th = camY - Math.PI / 2, rowsW = FR0.lines.flatMap((q, li)=>Array.from({
+                        length: q.n
+                    }, (_, i)=>{
+                        const a = q.from + i * FR0.gap;
+                        return [
+                            tx * a + nx * q.out,
+                            tz * a + nz * q.out,
+                            q.h[i % q.h.length],
+                            (a / FR0.wave.len + li * FR0.wave.shift) % 1
+                        ];
+                    })).filter(([dx, dz])=>wetFast(FX0 + dx, FZ0 + dz));
+                const rows = {
+                    ...FR0,
+                    r: Math.max(FOUNTAIN.r, ...rowsW.map(([dx, dz])=>Math.hypot(dx, dz) + FR0.edge)),
+                    jets: rowsW.map(([dx, dz, h, ph])=>[
+                            dx * Math.cos(th) - dz * Math.sin(th),
+                            dx * Math.sin(th) + dz * Math.cos(th),
+                            h,
+                            ph
+                        ])
+                };
+                for (const [dx, dz] of rowsW)lmFoot.push([
+                    FX0 + dx,
+                    FZ0 + dz,
+                    FR0.foot
+                ]);
                 LMX.set(lm.id, {
                     k3: true,
+                    rows,
                     fountain: [
                         rx + nx * fo,
                         rz + nz * fo,
@@ -3221,7 +3279,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         lmFoot,
         mid: []
     } : null;
-    const FLINE = ferryLine(FD, FE.view);
+    const FSEA = seaOf(FD, IC.line), FLINE = ferryLine(FD, {
+        ...FE.view,
+        side: (u)=>FE.view.side + (IC.line.look - FE.view.side) * FSEA(u)
+    });
     let FR = null;
     const LANES = [], laneNow = ()=>{
         const k = FR ? FR.route() : 0;
@@ -3652,7 +3713,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
     };
     const viewTurn = (x, z, at)=>{
         if (at === 'isle') {
-            const d = yawOf(ISL.bearing + 180) - Math.atan2(H.camera.position.x - x, H.camera.position.z - z);
+            const vw = IC.camera.views.find((v)=>v.face && Math.hypot(v.at[0] - x, v.at[1] - z) < v.face), d = yawOf((vw ? vw.bearing : ISL.bearing) + 180) - Math.atan2(H.camera.position.x - x, H.camera.position.z - z);
             return Math.atan2(Math.sin(d), Math.cos(d));
         }
         const V = at && CP.views && CP.views[at];
@@ -3676,7 +3737,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         const mo = !FR?.on() && (farOn && q.far && MOM.find((m)=>m.id === farOn) || q.fm && q.fm.kind === 'pitch' && st.s < q.fm.to && q.fm);
         return FR?.on() ? 360 - FR.yawBy(q.x, q.z) : viewWant(mo ? (mo.from + mo.to) / 2 : (st.s + RV.lead) % layout.length);
     };
-    let turnGen = 0, turnTill = -1;
+    let landYaw = null, turnGen = 0, turnTill = -1;
     const turnOver = (h)=>{
         const q = h.lake;
         if (h.turnGen === turnGen || q.vy == null || q.struct || q.label || PAPER_SWAY.t.value > turnTill) return false;
@@ -4234,7 +4295,8 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             }));
         if (X.fountain) T.push(()=>tintK(litK(fountain(PAL, H.paper, 15, {
                 ...LAKE_Q3E3,
-                open: true
+                open: true,
+                rows: X.rows
             }), LT.lakeGlow.fountain), LT.lakeTint.fountain), ()=>lit(puppetCrowd(PAL, H.paper, {
                 ppu: LF.walkers.ppu,
                 effects: 0,
@@ -6183,6 +6245,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         waveYaw: (x, z)=>FR?.on() ? FR.lookNear(x, z) * DEG : rippleYaw(TD.yawPts, x, z),
         padAt,
         noBoat: ISL.noBoat,
+        camShift: (t)=>FR?.on() ? FR.shiftIn(t) : null,
         lampAt: (x, z, r)=>{
             let n = 0;
             for (const P of lampPool)if (P.intensity > 0) n = Math.max(n, (P.userData.u || 0) * Math.max(0, 1 - Math.hypot(P.position.x - x, P.position.z - z) / r));
@@ -7895,16 +7958,35 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         if (e.code !== LV.key || e.repeat || e.metaKey || e.ctrlKey || e.altKey || BOOK && BOOK.busy) return;
         toggleLakeView();
     });
-    const farSets = new Map(), farTop = new Map();
+    const farSets = new Map(), farTop = new Map(), VS0 = C.camera.lakeView.vista, cardsOf = (hs)=>hs.low ? [
+            ...hs,
+            hs.low
+        ] : hs;
     const farVis = (h, on)=>{
         h.group.visible = on;
         const i = H.hinges.indexOf(h);
         if (on && i < 0) H.hinges.push(h);
         else if (!on && i >= 0) H.hinges.splice(i, 1);
     };
-    for (const m of MOM.filter((q)=>q.kind === 'far')){
+    for (const m of [
+        ...MOM.filter((q)=>q.kind === 'far'),
+        ...[
+            'west',
+            'east'
+        ].map((id)=>({
+                id: 'side_' + id,
+                side: id,
+                pos: [
+                    0,
+                    0
+                ],
+                bearing: 0
+            }))
+    ]){
         const [x, z] = m.pos, b = m.bearing * DEG, dx = Math.sin(b), dz = -Math.cos(b), yawB = Math.atan2(-dx, -dz), hs = [];
-        const lmD = L.landmarks.find((l)=>l.id === m.landmark), T = farTower(PAL, lmD.id);
+        const lmD = m.side ? {
+            id: m.side
+        } : L.landmarks.find((l)=>l.id === m.landmark), T = farTower(PAL, m.side ? 'baochu' : lmD.id);
         hs.push(H.popup(T.pts, null, {
             x,
             z,
@@ -7974,6 +8056,18 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
                 })
             });
             hs.push(hp);
+            if (!k && !m.side) {
+                hs.ridge = hp;
+                const lo = VS0.flat[lmD.id], q = ridgeOutline(lo, k);
+                hs.low = H.popup(q, null, {
+                    x: x + dx * d,
+                    z: z + dz * d,
+                    yaw: yawB,
+                    materials: H.printed(q, paintRidge(PAL, lo, k), {
+                        res
+                    })
+                });
+            }
             if (!k) {
                 const em = [];
                 hp.group.traverse((o)=>{
@@ -7992,20 +8086,35 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             }
         });
         FAR.sails.forEach(({ d, res }, i)=>{
-            const pts = sailOutline(lmD.id, i);
+            if (!SIDES[lmD.id].high[i]) return;
+            const cityN = SIDES[lmD.id].city && SIDES[lmD.id].city[i], pts = cityN ? cityOutline(i) : sailOutline(lmD.id, i);
             hs.push(H.popup(pts, null, {
                 x: x + dx * d,
                 z: z + dz * d,
                 yaw: yawB,
-                materials: H.printed(pts, paintSail(PAL, lmD.id, i), {
+                materials: H.printed(pts, cityN ? paintCity(PAL, i) : paintSail(PAL, lmD.id, i), {
                     res,
                     edge: FAR.sailEdge,
                     maxPx: FAR.sailPx[i],
                     tooth: FAR.sailTooth
                 })
             }));
+            if (cityN) {
+                const h = hs[hs.length - 1], em = [];
+                h.group.traverse((o)=>{
+                    if (o.isMesh) {
+                        for (const mm of [].concat(o.material))if (mm.emissiveMap) em.push(mm);
+                    }
+                });
+                h.group.traverse((o)=>{
+                    if (o.isMesh) o.userData.setGlow = (v)=>{
+                        for (const mm of em)mm.emissiveIntensity = v;
+                    };
+                });
+                litK(h.group, LT.lakeGlow.farLights ?? 1);
+            }
         });
-        for (const h of hs){
+        for (const h of cardsOf(hs)){
             farVis(h, false);
             const ax = h.group.position.x - x, az = h.group.position.z - z;
             h.far = [
@@ -8014,13 +8123,14 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             ];
         }
         hs.lm = lmD.id;
+        hs.side = !!m.side;
         hs.home = [
             x,
             z,
             m.bearing
         ];
         farSets.set(m.id, hs);
-        farTop.set(m.id, new THREE.Vector3(x, farTowerTop(lmD.id), z));
+        farTop.set(m.id, new THREE.Vector3(x, farTowerTop(m.side ? 'baochu' : lmD.id), z));
     }
     const allTex = (hs)=>{
         const s = new Set();
@@ -8031,14 +8141,14 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             ...s
         ];
     };
-    for (const hs of farSets.values())for (const x of allTex(hs))H.renderer.initTexture(x);
+    for (const hs of farSets.values())for (const x of allTex(cardsOf(hs)))H.renderer.initTexture(x);
     const VS = LV.vista, setOf = (lm)=>[
             ...farSets
         ].find(([, hs])=>hs.lm === lm)[0];
     let lakeSet = null, vb = 0;
     const placeFar = (id, x, z, bearing)=>{
         const hs = farSets.get(id), b = bearing * DEG, dx = Math.sin(b), dz = -Math.cos(b);
-        for (const h of hs){
+        for (const h of cardsOf(hs)){
             h.group.position.x = x + dx * h.far[0] + dz * h.far[1];
             h.group.position.z = z + dz * h.far[0] - dx * h.far[1];
             h.group.rotation.y = Math.atan2(-dx, -dz);
@@ -8049,6 +8159,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         if (!FR.on()) return VD.towerAt(VD.s);
         let b = null, bd = VS.tower.win;
         for (const hs of farSets.values()){
+            if (hs.side) continue;
             const lm = L.landmarks.find((l)=>l.id === hs.lm), dx = lm.pos[0] - p.x, dz = lm.pos[1] - p.z, d = Math.abs(wrap180(Math.atan2(dx, -dz) / DEG - look));
             if (d < bd && Math.hypot(dx, dz) >= VS.tower.min) {
                 bd = d;
@@ -8058,12 +8169,57 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         return b;
     };
     const openSea = ()=>FR.on() && FR.open() > 0.5;
+    const sideFor = (p, look, keep = null)=>vistaTower(p, look) || sideAt(look, keep, VS.side.hold);
+    let sideT = 0, sideOld = null;
     function lakeVista(p, dt, look) {
-        const tw = vistaTower(p, look), hs = farSets.get(lakeSet), lm = L.landmarks.find((l)=>l.id === hs.lm), on = tw === hs.lm, true_ = Math.atan2(lm.pos[0] - p.x, p.z - lm.pos[1]) / DEG;
+        {
+            const cur = farSets.get(lakeSet).lm, w = sideFor(p, look, cur);
+            sideT = w === cur ? 0 : sideT + dt;
+            if (sideOld && cardsOf(farSets.get(sideOld)).every((h)=>h.p < 0.02 || !h.group.visible)) {
+                for (const h of cardsOf(farSets.get(sideOld)))farVis(h, false);
+                sideOld = null;
+            }
+            if (w !== cur && !sideOld && sideT > VS.side.wait) {
+                sideOld = lakeSet;
+                cardsOf(farSets.get(sideOld)).forEach((h, k)=>H.fold(h, false, FAR.riseStep * k));
+                lakeSet = setOf(w);
+                sideT = 0;
+                const ns = farSets.get(lakeSet);
+                ns.tower = false;
+                if (ns.low) {
+                    ns.low.reset(0);
+                    farVis(ns.low, true);
+                    H.fold(ns.low, true, 0);
+                }
+                ns.forEach((h, k)=>{
+                    h.reset(0);
+                    const up = k > 0 && h !== ns.ridge;
+                    farVis(h, up);
+                    if (up) H.fold(h, true, FAR.riseStep * (ns.length - 1 - k));
+                });
+            }
+        }
+        const tw = vistaTower(p, look), hs = farSets.get(lakeSet), lm = hs.side ? null : L.landmarks.find((l)=>l.id === hs.lm), on = !!lm && tw === hs.lm, true_ = lm ? Math.atan2(lm.pos[0] - p.x, p.z - lm.pos[1]) / DEG : look;
         const want = on ? true_ : look;
         vb = dt > 0 ? vb + wrap180(want - vb) * (1 - Math.exp(-dt / VS.tau)) : want;
         const b = vb * DEG;
         placeFar(lakeSet, p.x + Math.sin(b) * VS.dist, p.z - Math.cos(b) * VS.dist, vb);
+        if (hs.low && hs.tower != null) {
+            if (hs.tower !== on) {
+                const [a, c] = on ? [
+                    hs.ridge,
+                    hs.low
+                ] : [
+                    hs.low,
+                    hs.ridge
+                ];
+                farVis(a, true);
+                H.fold(a, true, 0);
+                H.fold(c, false, 0);
+            }
+            const c = on ? hs.low : hs.ridge;
+            if (c.p < 0.02 && c.group.visible) farVis(c, false);
+        }
         if (hs.tower !== on) {
             hs.tower = on;
             if (on) farVis(hs[0], true);
@@ -8210,20 +8366,26 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         }
         if (farId !== farOn) {
             if (farOn) {
-                for (const h of farSets.get(farOn === 'lake' ? lakeSet : farOn))farVis(h, false);
+                for (const h of cardsOf(farSets.get(farOn === 'lake' ? lakeSet : farOn)))farVis(h, false);
+                if (sideOld) {
+                    for (const h of cardsOf(farSets.get(sideOld)))farVis(h, false);
+                    sideOld = null;
+                }
                 farPre = null;
             }
             if (farId === 'lake') {
-                lakeSet = setOf(vistaTower(p, (360 - want) % 360) || (lakeSet ? farSets.get(lakeSet).lm : 'baochu'));
+                lakeSet = setOf(sideFor(p, (360 - want) % 360));
+                sideT = 0;
                 const hs = farSets.get(lakeSet);
                 hs.tower = null;
-                for (const h of hs)h.reset(0);
+                for (const h of cardsOf(hs))h.reset(0);
                 lakeVista(p, 0, (360 - want) % 360);
                 hs[0].reset(0);
                 if (!hs.tower) farVis(hs[0], false);
             } else if (farId) placeFar(farId, ...farSets.get(farId).home);
-            if (farId) farSets.get(farId === 'lake' ? lakeSet : farId).forEach((h, k, hs)=>{
-                if (farId === 'lake' && !k && !hs.tower) return;
+            if (farId) cardsOf(farSets.get(farId === 'lake' ? lakeSet : farId)).forEach((h, k, hs)=>{
+                const F = farSets.get(farId === 'lake' ? lakeSet : farId), off = farId === 'lake' && !F.tower;
+                if (h === (off ? F.ridge : F.low) || off && !k) return;
                 farVis(h, true);
                 if (h.p < 0.99) {
                     if (snapOn || dt <= 0) h.reset(1);
@@ -8449,7 +8611,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             updateLamps();
             const rt = rentalNear(p.x, p.z);
             const stop = FR.stopNear(p.x, p.z);
-            hud.textContent = `${FR.on() && FR.isle() ? '西湖 · 登岛线' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? '按 B 坐船回去' : `按 B 环湖 · 按 I 去${IC.dock.name}`}` : ''}`;
+            hud.textContent = `${FR.on() && (FR.isle() || FR.open() > 0.5) ? FR.isle() ? '西湖 · 登岛线' : '西湖 · 湖心' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? `按 B 接着环湖 · 按 I 直接回${FR.stops[FR.home()].name}` : `按 B 环湖（停三潭印月）· 按 I 直达三潭印月`}` : ''}`;
             drawMap();
         }
         if (tipT > 0) {
@@ -8458,6 +8620,15 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         }
         st.dist = q.dist;
         FR.update(dt);
+        if (FR.turning()) {
+            const y = FR.yaw();
+            if (landYaw == null) landYaw = y;
+            else if (Math.abs(wrap180(y - landYaw)) > FE.view.turnAgain) {
+                landYaw = y;
+                turnGen++;
+                turnTill = PAPER_SWAY.t.value + FE.view.turnFor;
+            }
+        } else landYaw = null;
         lakeLife.update(dt);
         eggs.update(dt, nightK);
         if (dt > 0) {
@@ -8843,6 +9014,20 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         return out;
     };
     window.__lake = {
+        routeRuns,
+        farRidge: ()=>{
+            const hs = farOn === 'lake' && farSets.get(lakeSet);
+            return hs && hs.ridge ? {
+                tower: !!hs.tower,
+                hill: hs.ridge.group.visible,
+                low: hs.low.group.visible
+            } : null;
+        },
+        side: ()=>farOn === 'lake' ? farSets.get(lakeSet).lm : null,
+        sideCards: ()=>farOn === 'lake' ? [
+                lakeSet,
+                sideOld
+            ].filter(Boolean).flatMap((k)=>cardsOf(farSets.get(k)).filter((h)=>h.group.visible).map((h)=>+h.p.toFixed(2))) : [],
         printSeed,
         ferry: FR,
         isle: ISL,
@@ -8895,7 +9080,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
                     lm: farSets.get(lakeSet).lm,
                     tower: farSets.get(lakeSet).tower,
                     bear: (vb + 360) % 360,
-                    hinges: farSets.get(lakeSet),
+                    hinges: cardsOf(farSets.get(lakeSet)).filter((h, k, _, F = farSets.get(lakeSet))=>h !== (F.tower ? F.low : F.ridge) && (k || F.tower)),
                     top: farTop.get(lakeSet)
                 } : null
             }),

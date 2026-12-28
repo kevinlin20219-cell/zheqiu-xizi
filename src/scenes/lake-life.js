@@ -27,7 +27,7 @@ const angTo = (a, b)=>{
     if (d < -Math.PI) d += Math.PI * 2;
     return d;
 };
-export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, blockers = ()=>[], decks = ()=>[], moored = ()=>[], spans = [], keepOut = ()=>[], signSight = ()=>[], coverSight = ()=>[], viewYaw = ()=>0, waveYaw = ()=>0, padAt = ()=>9, noBoat = ()=>false, lampAt = ()=>0, bigBoxes = ()=>[], tagFold = ()=>false, statics = ()=>[], ducks = ()=>[], props = ()=>[], trees = ()=>[], obstacles = ()=>[], beats = [], seed = 41 }) {
+export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, blockers = ()=>[], decks = ()=>[], moored = ()=>[], spans = [], keepOut = ()=>[], signSight = ()=>[], coverSight = ()=>[], viewYaw = ()=>0, waveYaw = ()=>0, padAt = ()=>9, noBoat = ()=>false, camShift = ()=>null, lampAt = ()=>0, bigBoxes = ()=>[], tagFold = ()=>false, statics = ()=>[], ducks = ()=>[], props = ()=>[], trees = ()=>[], obstacles = ()=>[], beats = [], seed = 41 }) {
     const r = rngOf(seed), W = LF.walkers, BT = LF.boats, len = layout.length;
     const wrap = (s)=>(s % len + len) % len;
     const dS = (a, b)=>{
@@ -1121,6 +1121,15 @@ export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, bl
         lastS = st.s;
         if (Math.abs(d) < 60) walkV += (d - walkV) * Math.min(1, dt * 2);
     };
+    const swept = (x, z, hd, b)=>{
+        if (!camShift(0)) return false;
+        const Z = BT.sweep, v = BT.speed;
+        for(let t = 0; t <= Z.sec; t += Z.step){
+            const [dx, dz] = camShift(t), A = boatBox(x + Math.sin(hd) * v * t - dx, z + Math.cos(hd) * v * t - dz, b.bw);
+            if (A[1] > -Z.x && A[0] < Z.x && A[2] > Z.lo && A[2] < Z.hi) return true;
+        }
+        return false;
+    };
     function sailIn(b, hs) {
         const E = BT.enter, cam = H.camera.position, hp = H.hero.group.position, ndc = (x, z)=>{
             _pv.set(x, 0.5, z).project(H.camera);
@@ -1196,7 +1205,10 @@ export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, bl
                 x,
                 z
             }), V.sail + b.bw * 2, b.bw, -0.5)) continue;
-            if (!side || lapSoon(x, z, b, V.now) || willLap(x, z, crossHeading(side, {
+            if (!side || swept(x, z, crossHeading(side, {
+                x,
+                z
+            }), b) || lapSoon(x, z, b, V.now) || willLap(x, z, crossHeading(side, {
                 x,
                 z
             }), b, V.now)) continue;
@@ -1399,6 +1411,13 @@ export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, bl
                     continue;
                 }
                 b.side *= -1;
+            }
+            if (swept(x, z, crossHeading(b.side, {
+                x,
+                z
+            }), b)) {
+                BF.sweep = (BF.sweep || 0) + 1;
+                continue;
             }
             if (dry && padsOn(x, z, crossHeading(b.side, {
                 x,
@@ -2045,7 +2064,7 @@ export function createLakeLife(H, { PAL, LF, C, layout, K, st, moment = null, bl
             }
             if (onScreen(b)) b.seen = true;
             b.away = b.state === 'drift' && !onScreen(b) ? (b.away || 0) + dt : 0;
-            if (b.away > (b.seen === false ? BT.enter.wait : BT.gone)) {
+            if (b.away > (b.seen === false ? BT.enter.wait : BT.gone) || b.state === 'drift' && camShift(0) && !boatOn(b.x, b.z, b.bw) && swept(b.x, b.z, b.hd, b)) {
                 b.away = 0;
                 b.about = 0;
                 b.state = 'off';

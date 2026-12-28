@@ -66,16 +66,30 @@ export function ferryLine(D, V) {
         lookNear
     };
 }
+export function seaOf(FD, IL) {
+    const S = FD.stops, k = S.findIndex((q)=>q.isle), at = [
+        S[k - 1].at,
+        S[k].at,
+        S[k + 1].at
+    ], t = (x)=>{
+        const v = Math.max(0, Math.min(1, (x - IL.harbor * 0.4) / (IL.harbor * 1.2)));
+        return v * v * (3 - 2 * v);
+    };
+    return (u)=>{
+        u = mod(u, FD.length);
+        return u <= at[0] || u >= at[2] ? 0 : t(Math.min(...at.map((q)=>Math.abs(u - q))));
+    };
+}
 export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = ()=>false, atS = ()=>0, traffic = ()=>[], doll, C, quality = {}, padAt, inWater, low = ()=>1, say = ()=>{}, onMode = ()=>{} }) {
-    const Q = FE.sail, BD = FE.board, BB = FE.bob, V = FE.view, F = FERRY, dockOf = (id)=>docks.find((d)=>d.id === id), stops0 = FD.stops.map((q)=>({
+    const Q = FE.sail, BD = FE.board, BB = FE.bob, V = FE.view, F = FERRY, dockOf = (id)=>docks.find((d)=>d.id === id), stops = FD.stops.map((q)=>({
             ...q,
             dock: dockOf(q.id)
-        })), RING = {
+        })), stops0 = stops.filter((q)=>!q.isle), ISLE_K = stops.findIndex((q)=>q.isle), RING = {
         isle: false,
         line,
-        stops: stops0,
+        stops,
         len: line.length
-    };
+    }, ringK = (k)=>stops.indexOf(stops0[k]), tell = (q)=>q.id === FI.isle.id ? IL.label : q.name;
     const trips = [], ease = (a, b, x)=>{
         const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
         return t * t * (3 - 2 * t);
@@ -119,6 +133,10 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
             };
         })());
     let R = RING;
+    const openAt = seaOf(FD, IL), openNow = (u)=>R.isle ? open(u, [
+            R.stops[0].at,
+            R.stops[1].at
+        ], R.len) : openAt(u);
     {
         const bad = stops0.concat({
             name: FI.isle.name,
@@ -148,6 +166,9 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
         state: 'moored',
         held: 0,
         k: 0,
+        home: 0,
+        ds: 0,
+        dsLeft: 0,
         u: stops0[0].at,
         v: 0,
         p: 0,
@@ -263,7 +284,7 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
             t: 0
         };
         onMode('boat');
-        say(`上船：${target().name}`);
+        say(`上船：${R.isle ? st.k ? `直接回${stops0[R.home].name}` : `直达${IL.label}` : `环湖船，下一站 ${tell(stops[(st.k + 1) % stops.length])}`}`);
     }
     function beginLeave() {
         const [x, z] = seatW();
@@ -336,7 +357,7 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                 seat.x = d.x;
                 seat.z = d.z;
                 seat.y = ground(d.x, d.z);
-                if (R.isle && st.k === 0) use(RING, R.home);
+                if (R.isle) use(RING, st.k === 0 ? ringK(R.home) : ISLE_K);
                 onMode('walk');
                 return true;
             }
@@ -351,10 +372,7 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
     }
     function headway(dt) {
         let g = Infinity;
-        const far = R.isle ? Q.aside * open(st.u, [
-            R.stops[0].at,
-            R.stops[1].at
-        ], R.len) : 0;
+        const far = Q.aside * openNow(st.u);
         for (const b of traffic()){
             b.push = b.push || 0;
             if (b.state === 'off' || b.state === 'fall') {
@@ -410,29 +428,40 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
         return g;
     }
     function sail(dt) {
-        const d = mod(target().at - st.u, R.len), top = (R.isle ? Q.speed + (IL.speed - Q.speed) * open(st.u, [
-            R.stops[0].at,
-            R.stops[1].at
-        ], R.len) : Q.speed) * (st.fast ? Q.fast : 1), gap = headway(dt), want = Math.min(top, Math.sqrt(2 * Q.brake * d) + 0.12, Math.sqrt(2 * Q.brake * gap));
+        const d = mod(target().at - st.u, R.len), top = (Q.speed + (IL.speed - Q.speed) * openNow(st.u)) * (st.fast ? Q.fast : 1), gap = headway(dt), want = Math.min(top, Math.sqrt(2 * Q.brake * d) + 0.12, Math.sqrt(2 * Q.brake * gap));
         st.held = want < 1 && gap < 3 ? st.held + dt : 0;
         st.v += Math.max(-Q.brake * 1.6 * dt, Math.min(Q.accel * dt, want - st.v));
         const m = Math.min(d, st.v * dt);
         st.u = mod(st.u + m, R.len);
+        if (st.dsLeft > m) {
+            st.ds *= 1 - m / st.dsLeft;
+            st.dsLeft -= m;
+        } else st.ds = st.dsLeft = 0;
         if (d - m < 0.03) {
             st.u = target().at;
             st.v = 0;
             st.state = 'docked';
             st.t = 0;
-            if (!st.off) say(`${target().name}到了：按 B 下船`);
-            else if (R.isle) say(`${target().name}到了`);
+            if (!st.off) say(`${tell(target())}到了：按 B 下船`);
+            else say(`${tell(target())}到了`);
         }
     }
+    const shiftIn = (t)=>{
+        const left = mod(R.stops[st.k].at - st.u, R.len), q = R.line.at(mod(st.u + Math.min(left, Q.speed * t), R.len), {});
+        return [
+            q.x - now.x,
+            q.z - now.z
+        ];
+    };
     const D = {
         on,
+        shiftIn,
         state: ()=>st.state,
         stops: stops0,
         line,
         isle: ()=>R.isle,
+        ring: stops,
+        home: ()=>st.home,
         route: ()=>R.isle ? R.home + 1 : 0,
         path: ()=>R.isle ? FI.trips[R.home].line : FD.line,
         stopsNow: ()=>R.stops,
@@ -455,7 +484,7 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                     st.k = (st.k + 1) % R.stops.length;
                     st.state = 'sailing';
                     st.off = R.isle;
-                    say(R.isle ? `开船：${st.k ? `去${target().name}` : `回${target().name}`}，到了就下船` : `开船：下一站 ${target().name}（按 B 到站下船）`);
+                    say(R.isle ? `开船：${st.k ? `去${tell(target())}` : `回${target().name}`}，到了就下船` : `开船：下一站 ${tell(target())}（按 B 到站下船）`);
                 }
             }
             if (st.state === 'boarding' || st.state === 'docked' && !st.off) headway(dt);
@@ -480,22 +509,24 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                 st.time += dt;
                 st.v = 0;
                 const isl = onIsle(p.x, p.z);
-                if (isl !== R.isle) {
+                if (isl !== (st.k === ISLE_K)) {
                     if (isl) {
                         const s = atS();
-                        use(tripOf(stops0.reduce((b, q, i)=>{
+                        st.home = stops0.reduce((b, q, i)=>{
                             const e = (j)=>{
                                 const d = mod(stops0[j].s - s, FD.routeLength);
                                 return Math.min(d, FD.routeLength - d);
                             };
                             return e(i) < e(b) ? i : b;
-                        }, 0)), 1);
-                    } else use(RING, R.home);
+                        }, 0);
+                        use(RING, ISLE_K);
+                    } else use(RING, ringK(st.home));
                 }
                 const d = Math.hypot(now.x - p.x, now.z - p.z);
-                if (st.p < 0.02 && !R.isle && d > Q.reach + 10) {
+                if (st.p < 0.02 && !isl && d > Q.reach + 10) {
                     let b = st.k, bd = d;
-                    stops0.forEach((q, i)=>{
+                    stops.forEach((q, i)=>{
+                        if (q.isle) return;
                         const e = Math.hypot(q.dock.x - p.x, q.dock.z - p.z);
                         if (e < bd - 5) {
                             bd = e;
@@ -504,7 +535,7 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                     });
                     if (b !== st.k) {
                         st.k = b;
-                        st.u = stops0[b].at;
+                        st.u = stops[b].at;
                         wake.leave(0);
                     }
                 }
@@ -543,8 +574,13 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                 say('自行车上不了船：先到租车点还车');
                 return true;
             }
-            if (!R.isle) use(tripOf(stops0.indexOf(q)), 0);
-            D.board(R.stops.findIndex((o)=>o.id === q.id));
+            if (q.isle) {
+                use(tripOf(st.home), 1);
+                D.board(1);
+            } else {
+                use(tripOf(stops0.indexOf(q)), 0);
+                D.board(0);
+            }
             return true;
         },
         press (riding) {
@@ -565,23 +601,30 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
             }
             if (st.state === 'sailing') {
                 st.off = !st.off;
-                say(st.off ? `到${target().name}下船` : R.isle ? '不下船，靠一下岸再坐回去' : '不下船，接着坐');
+                say(st.off ? `到${tell(target())}下船` : R.isle ? '不下船，靠一下岸再坐回去' : '不下船，接着坐');
             }
             return true;
         },
         board (k) {
             if (on()) return;
             st.k = k;
+            if (!R.isle && k !== ISLE_K) st.home = stops0.indexOf(stops[k]);
+            else if (R.isle) st.home = R.home;
             st.u = R.stops[k].at;
             st.v = 0;
             st.p = Math.max(st.p, 0.02);
             R.line.at(st.u, now);
+            st.ds = mod(atS() - now.s + FD.routeLength / 2, FD.routeLength) - FD.routeLength / 2;
+            st.dsLeft = IL.blend;
             beginBoard();
         },
         seatAt (k, extra = 0, isle = false) {
             R = isle ? tripOf(k) : RING;
-            const S = R.stops, a = isle ? 0 : k;
+            const S = R.stops, a = isle ? 0 : ringK(k);
             trip = null;
+            st.home = k;
+            st.ds = 0;
+            st.dsLeft = 0;
             st.k = (a + 1) % S.length;
             st.u = mod(S[a].at + extra, R.len);
             for(let n = 0; n < S.length && mod(S[st.k].at - S[a].at, R.len) < extra; n++)st.k = (st.k + 1) % S.length;
@@ -606,18 +649,22 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
                     b = o.yaw;
                 }
             }
-            return b;
+            if (!D.turning()) return b;
+            const e = mod(b - now.yaw + 180, 360) - 180;
+            return now.yaw + Math.max(-V.landLead, Math.min(V.landLead, e));
         },
         yaw: (ahead = 0)=>ahead ? R.line.at(st.u + ahead, tmp).yaw : now.yaw,
-        open: ()=>R.isle && on() ? open(st.u, [
-                R.stops[0].at,
-                R.stops[1].at
-            ], R.len) : 0,
+        open: ()=>on() ? openNow(st.u) : 0,
+        turning: ()=>{
+            if (st.state !== 'sailing') return false;
+            const n = R.stops.length, a = R.stops[mod(st.k - 1, n)], b = target();
+            return (a.id === FI.isle.id || b.id === FI.isle.id) && Math.min(mod(b.at - st.u, R.len), mod(st.u - a.at, R.len)) < IL.land;
+        },
         gangway,
-        s: ()=>now.s,
+        s: ()=>mod(now.s + st.ds, FD.routeLength),
         reveal: ()=>FE.sail.reach,
         hud () {
-            const n = target().name;
+            const n = tell(target());
             if (R.isle && st.state === 'sailing') return `乘船 · ${st.k ? '去' : '回'}${n}${st.off ? '' : '（不下船）'}`;
             return st.state === 'sailing' ? `乘船 · 下一站 ${n}${st.off ? '（下船）' : '：按 B 到站下船'}` : st.state === 'docked' ? `乘船 · ${n}：按 B 下船` : '乘船';
         },
@@ -660,7 +707,8 @@ export function createFerry(H, { PAL, FE, FD, FI, IL, RP, line, docks, onIsle = 
             st.state = 'moored';
             st.off = false;
             st.v = st.p = 0;
-            if (R.isle) use(RING, R.home);
+            st.ds = 0;
+            if (R.isle) use(RING, ringK(R.home));
             wake.reset();
         }
     };

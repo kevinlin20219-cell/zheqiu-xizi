@@ -178,6 +178,7 @@ const WATERPATCH = {
     light: 1.18,
     deep: 0.35,
     alpha: 0.34,
+    soft: 8,
     wave: 0.16,
     lines: 5,
     out: 0.55,
@@ -964,26 +965,36 @@ function waterPatch(PAL, base, halfW, halfL, feet, seed) {
     const g = cv.getContext('2d');
     g.translate(cv.width / 2, cv.height / 2);
     g.scale(ppu, ppu);
-    const deep = mix(PAL.waterDeep, PAL.tile, WATERPATCH.deep);
+    const lake = PAL.lakeWater || PAL.water, deep = mix(PAL.lakeWaterDeep || PAL.waterDeep, PAL.tile, WATERPATCH.deep);
     {
         const r = rng(seed), W = WATERPATCH, ew = halfL - 0.35, eh = halfW - 0.3;
         g.save();
         g.beginPath();
-        const side = (s)=>{
-            for(let i = 0; i <= 16; i++){
-                const t = i / 16 * 2 - 1, u = s * t * ew;
-                g.lineTo(u, -s * (eh * (1 - 0.3 * t * t) + (r() - 0.5) * 2 * W.wave));
-            }
+        const jag = Array.from({
+            length: 34
+        }, ()=>(r() - 0.5) * 2 * W.wave), shape = (k)=>{
+            g.beginPath();
+            [
+                1,
+                -1
+            ].forEach((s, q)=>{
+                for(let i = 0; i <= 16; i++){
+                    const t = i / 16 * 2 - 1;
+                    g.lineTo(s * t * ew * (1 - (1 - k) * 0.4), -s * (eh * k * Math.sqrt(1 - 0.8 * t * t) + jag[q * 17 + i]));
+                }
+            });
+            g.closePath();
         };
-        side(1);
-        side(-1);
-        g.closePath();
-        g.globalAlpha = W.alpha;
         g.fillStyle = deep;
-        g.fill();
+        for(let q = 0; q < W.soft; q++){
+            shape(1 - 0.55 * q / (W.soft - 1));
+            g.globalAlpha = 1 - (1 - W.alpha) ** (1 / W.soft);
+            g.fill();
+        }
+        shape(1);
         g.clip();
         g.globalAlpha = 0.5;
-        g.strokeStyle = tone(PAL.water, W.light);
+        g.strokeStyle = tone(lake, W.light);
         g.lineWidth = W.ring;
         g.lineCap = 'round';
         for(let i = 0; i < W.lines; i++){
@@ -995,7 +1006,7 @@ function waterPatch(PAL, base, halfW, halfL, feet, seed) {
         }
         g.restore();
     }
-    g.strokeStyle = tone(PAL.water, WATERPATCH.light);
+    g.strokeStyle = tone(lake, WATERPATCH.light);
     g.lineWidth = WATERPATCH.ring;
     for (const u of feet)for (const w of [
         -1,
@@ -1151,7 +1162,10 @@ const paintVault = (PAL)=>(P)=>{
 const UNDER = {
     tone: 0.45,
     edge: 0.6,
-    zig: 0.7
+    zig: 0.5,
+    zigAlpha: 0.6,
+    soft: 7,
+    spread: 0.55
 };
 const paintUnder = (PAL)=>(P)=>{
         const c = tone(PAL.water, UNDER.tone);
@@ -2250,29 +2264,35 @@ export function zigBridge(PAL, paper, v = 0, seed = 1, q = {}) {
         const sw = hw + ZPIER.out + ZPIER.shade, wz = q.wet || [
             -2 * L,
             2 * L
-        ], z0 = wz[0] <= -hs ? -2 * L : wz[0], z1 = wz[1] >= hs ? 2 * L : wz[1], cz = (z)=>Math.min(z1, Math.max(z0, z)), pts = [
-            [
-                -sw,
-                -cz(zB(-sw))
-            ],
-            [
-                sw,
-                -cz(zB(sw))
-            ],
-            [
-                sw,
-                -cz(zA(sw))
-            ],
-            [
-                -sw,
-                -cz(zA(-sw))
-            ]
-        ];
-        const u = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y])=>new THREE.Vector2(x, y)))), new THREE.MeshStandardMaterial({
-            color: tone(PAL.water, UNDER.zig),
+        ], z0 = wz[0] <= -hs ? -2 * L : wz[0], z1 = wz[1] >= hs ? 2 * L : wz[1], cz = (z)=>Math.min(z1, Math.max(z0, z)), strip = (w)=>[
+                [
+                    -w,
+                    -cz(zB(-w))
+                ],
+                [
+                    w,
+                    -cz(zB(w))
+                ],
+                [
+                    w,
+                    -cz(zA(w))
+                ],
+                [
+                    -w,
+                    -cz(zA(-w))
+                ]
+            ], NS = UNDER.soft, shapes = Array.from({
+            length: NS
+        }, (_, k)=>new THREE.Shape(strip(sw + UNDER.spread * (1 - 2 * k / (NS - 1))).map(([x, y])=>new THREE.Vector2(x, y))));
+        const u = new THREE.Mesh(new THREE.ShapeGeometry(shapes), new THREE.MeshStandardMaterial({
+            color: tone(PAL.lakeWaterDeep || PAL.water, UNDER.zig),
             roughness: 1,
-            metalness: 0
+            metalness: 0,
+            transparent: true,
+            opacity: 1 - (1 - UNDER.zigAlpha) ** (1 / NS),
+            depthWrite: false
         }));
+        u.renderOrder = 1;
         u.receiveShadow = true;
         u.name = 'zigUnder';
         u.rotation.x = -Math.PI / 2;
