@@ -1,3 +1,4 @@
+import { createTouch } from '../core/touch.js';
 import * as P2 from 'papercraft/lib/paperkit-2d.js';
 import { paperMaterial, PAPER_SWAY } from 'papercraft/lib/paperkit-3d.js';
 import { duckSolid } from '../pieces/bird.js';
@@ -2279,11 +2280,18 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             }
             return out;
         })());
+    const planCam = ()=>{
+        const c = H.camera.clone();
+        c.fov = C.camera.fov;
+        c.aspect = 16 / 9;
+        c.updateProjectionMatrix();
+        return c;
+    };
     const viewCam = (s, walk = true)=>{
         const key = walk ? s : 'still' + s;
         let c = viewCams.get(key);
         if (c) return c;
-        c = H.camera.clone();
+        c = planCam();
         const [hx, hz] = layout.pointAt(s), b = layout.cameraYawAt(s) * DEG, { left, fwd } = L.camera.follow, kd = C.camera.distance / 66, pit = C.camera.pitch * DEG, dist = C.camera.distance, [wr, wf] = walk ? walkShift(s) : [
             0,
             0
@@ -3790,7 +3798,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         for (const [id, V] of Object.entries(CP.views || {})){
             let c = _em.get(id);
             if (!c) {
-                c = H.camera.clone();
+                c = planCam();
                 c.matrixWorldAutoUpdate = false;
                 c.matrixWorld.fromArray(V.mw);
                 c.matrixWorldInverse.copy(c.matrixWorld).invert();
@@ -4333,7 +4341,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         lazy3.shift();
         (prof.lazy3 ||= []).push(e.id + ':' + (performance.now() - t0).toFixed(0));
     }
-    const beatCam = new THREE.PerspectiveCamera(), BEAT_S = new Map(L.beats.map((bt)=>[
+    const beatCam = planCam(), BEAT_S = new Map(L.beats.map((bt)=>[
             bt.id,
             bt.s
         ]));
@@ -4344,13 +4352,6 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         if (mo && mo.kind === 'pitch') pw += mo.pitchDelta * mw;
         const b = (360 - want) * DEG, { left, fwd } = L.camera.follow, kd = C.camera.distance / 66, [px, pz] = layout.pointAt(s);
         const tx = px + (-Math.cos(b) * left + Math.sin(b) * fwd) * kd, tz = pz + (-Math.sin(b) * left - Math.cos(b) * fwd) * kd, ty = L.camera.targetHeight, yaw = want * DEG, pit = pw * DEG, dist = C.camera.distance;
-        Object.assign(beatCam, {
-            fov: H.camera.fov,
-            aspect: H.camera.aspect,
-            near: H.camera.near,
-            far: H.camera.far
-        });
-        beatCam.updateProjectionMatrix();
         beatCam.position.set(tx + Math.sin(yaw) * Math.cos(pit) * dist, ty + Math.sin(pit) * dist, tz + Math.cos(yaw) * Math.cos(pit) * dist);
         beatCam.lookAt(tx, ty, tz);
         beatCam.updateMatrixWorld();
@@ -6337,6 +6338,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             };
         }));
     const music = createMusic(SND, ambient, MZ);
+    let TOUCH = null;
     const unlockAudio = ()=>{
         ambient.unlock();
         music.start();
@@ -6486,7 +6488,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
     document.body.appendChild(tip);
     let tipT = 0;
     function flash(t) {
-        tip.textContent = t;
+        tip.textContent = TOUCH ? TOUCH.words(t) : t;
         tip.style.opacity = 1;
         tipT = 2.5;
     }
@@ -7958,6 +7960,66 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         if (e.code !== LV.key || e.repeat || e.metaKey || e.ctrlKey || e.altKey || BOOK && BOOK.busy) return;
         toggleLakeView();
     });
+    const SAY_FAR = TG.style.touch.far, riding = ()=>st.mode.id === 'bike', ACT = {
+        boat: ()=>{
+            if (!FR.press(riding())) flash(SAY_FAR.boat);
+        },
+        isle: ()=>{
+            if (FR.on()) flash(SAY_FAR.isleOn);
+            else if (!FR.pressIsle(riding())) flash(SAY_FAR.isle);
+        },
+        bike: toggleBike,
+        view: toggleLakeView,
+        map: toggleMap
+    };
+    TOUCH = createTouch({
+        T: TG.style.touch,
+        ink: (a)=>rgba(PAL[OV.ink], a),
+        shade: (a)=>rgba(PAL.ink, a),
+        font: TG.style.font,
+        edge: OV.edge,
+        guide,
+        picker,
+        hud,
+        map,
+        onStart: unlockAudio,
+        act: (id)=>{
+            if (!(BOOK && BOOK.busy) && !endLock) ACT[id]();
+        },
+        onFast: (v)=>{
+            if (v) brisk.held.add('stick');
+            else brisk.held.delete('stick');
+        }
+    });
+    const touchState = (stop, rent)=>{
+        const on = FR.on(), S = {
+            boat: [
+                on || stop && !riding(),
+                on ? FR.raw.off && FR.state() === 'sailing' ? 2 : 1 : 0
+            ],
+            isle: [
+                !on && stop && !riding(),
+                isleNow ? 1 : 0
+            ],
+            bike: [
+                !on && rent,
+                riding() ? 1 : 0
+            ],
+            view: [
+                !on,
+                [
+                    'auto',
+                    'lake',
+                    'follow'
+                ].indexOf(VD.pick)
+            ],
+            map: [
+                true,
+                mapOn ? 1 : 0
+            ]
+        };
+        return S;
+    };
     const farSets = new Map(), farTop = new Map(), VS0 = C.camera.lakeView.vista, cardsOf = (hs)=>hs.low ? [
             ...hs,
             hs.low
@@ -8526,13 +8588,18 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             ix += MOVE[c][0];
             iz += MOVE[c][1];
         }
+        const stick = TOUCH.dir;
+        if (stick) {
+            ix = stick[0];
+            iz = stick[1];
+        }
         briskStep(dt, !endLock && (AUTO || ix || iz));
         if (endLock || FR.on()) window.__papercraft.steer(null);
         else if (AUTO) {
             const [ax, az] = layout.pointAt(st.s + LF.walkers.autoAhead);
             window.__papercraft.steer(ax - p.x, az - p.z);
         } else if (ix || iz) {
-            const road = isleNow ? 360 - ISL.bearing : 360 - layout.cameraYawAt(VD.s), sig = ix * 3 + iz;
+            const road = isleNow ? 360 - ISL.bearing : 360 - layout.cameraYawAt(VD.s), sig = stick ? 100 + TOUCH.gen : ix * 3 + iz;
             if (sig !== steerSig || isleNow !== steerOn) {
                 steerSig = sig;
                 steerOn = isleNow;
@@ -8611,7 +8678,9 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             updateLamps();
             const rt = rentalNear(p.x, p.z);
             const stop = FR.stopNear(p.x, p.z);
-            hud.textContent = `${FR.on() && (FR.isle() || FR.open() > 0.5) ? FR.isle() ? '西湖 · 登岛线' : '西湖 · 湖心' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? `按 B 接着环湖 · 按 I 直接回${FR.stops[FR.home()].name}` : `按 B 环湖（停三潭印月）· 按 I 直达三潭印月`}` : ''}`;
+            const say = `${FR.on() && (FR.isle() || FR.open() > 0.5) ? FR.isle() ? '西湖 · 登岛线' : '西湖 · 湖心' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? `按 B 接着环湖 · 按 I 直接回${FR.stops[FR.home()].name}` : `按 B 环湖（停三潭印月）· 按 I 直达三潭印月`}` : ''}`;
+            hud.textContent = TOUCH.on ? TOUCH.words(say).replace(/ · (?=[^·]*：)/, '\n') : say;
+            if (TOUCH.on) TOUCH.update(touchState(!!stop, !!rt));
             drawMap();
         }
         if (tipT > 0) {
@@ -9014,6 +9083,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         return out;
     };
     window.__lake = {
+        touch: ()=>TOUCH,
         routeRuns,
         farRidge: ()=>{
             const hs = farOn === 'lake' && farSets.get(lakeSet);
