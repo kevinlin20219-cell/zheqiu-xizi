@@ -13,6 +13,7 @@ import { kinds, placeKind } from '../pieces/library.js';
 import { loadAtlas, loadAnimals } from '../pieces/atlas.js';
 import { touristDoll } from '../pieces/hero.js';
 import { createLakeBatch, hangSolo } from './lake-batch.js';
+import { isLite, startLite, keepCanvas, freeSome, liteStats, reopenOnLost } from '../core/lite.js';
 import { packTextures, mapsOf, isPaged, pageStats, setPages } from '../core/tex-pages.js';
 import { unifyCards, unifyMats, unifyStats, CARD_LIGHT } from '../core/card-unify.js';
 import { createEggs } from './lake-eggs.js';
@@ -35,7 +36,9 @@ const CH = 48;
 const R_TILE = 150, R_MAKE = 120, R_DROP = 190, KEEP_TILES = 90, HIDE_PAST = 14;
 export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE, FD, FI, IC, IS, WT, layout, modes, book = null }) {
     setPages(C.texPages);
-    const LG = C.lakeGround, TILE = LG.tile, TPPU = LG.farPpu, SPPU = C.groundPxPerUnit;
+    const LITE = isLite(new URLSearchParams(location.search)) ? C.lite : null;
+    if (LITE) startLite(LITE);
+    const LG = C.lakeGround, TILE = LG.tile, TPPU = LG.farPpu, SPPU = Math.round(C.groundPxPerUnit * (LITE ? LITE.ground : 1));
     const CW = await fetch(new URL('../../data/camera_walk.json', import.meta.url)).then((r)=>r.ok ? r.json() : null).catch(()=>null);
     const Q = new URLSearchParams(location.search);
     const AUTO = Q.has('auto'), FIXED_MOOD = Q.get('mood');
@@ -76,6 +79,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         },
         play: true,
         crossTurn: 32,
+        print: LITE && LITE.print,
         lens: {
             focusBand: 0.4,
             ramp: 0.32,
@@ -101,7 +105,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             skyIntensity: g0.si,
             leak: g0.leak,
             maxPenumbra: LT.lowSunPenumbra.maxPenumbra,
-            softness: LT.lowSunPenumbra.lakeSoftness
+            softness: LT.lowSunPenumbra.lakeSoftness,
+            ...LITE ? {
+                mapSize: LITE.shadow
+            } : {}
         },
         walk: {
             step: C.walkStep,
@@ -129,6 +136,10 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             }
             return h;
         };
+    }
+    if (LITE) {
+        keepCanvas(H.paper.sheet, H.paper.map.image, H.paper.normalMap.image);
+        reopenOnLost(H.renderer.domElement, ()=>Math.round(window.__lake ? window.__lake.st.s : s0));
     }
     H.camera.far = 900;
     H.camera.updateProjectionMatrix();
@@ -6493,9 +6504,9 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         tipT = 2.5;
     }
     const MP = TG.map, MW = MP.size[0], MH = MP.size[1], mcol = (k)=>PAL[MP[k]] || MP[k], KAI = TG.style.font;
-    const map = document.createElement('canvas');
-    map.width = MW * MP.dpr;
-    map.height = MH * MP.dpr;
+    const map = document.createElement('canvas'), MDPR = MP.dpr * (LITE ? LITE.map : 1);
+    map.width = MW * MDPR;
+    map.height = MH * MDPR;
     map.style.cssText = `position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);height:86vh;width:${(86 * MW / MH).toFixed(1)}vh;z-index:7;display:none;filter:drop-shadow(0 6px 18px rgba(40,25,10,0.45))`;
     document.body.appendChild(map);
     const MAPV = (()=>{
@@ -6602,7 +6613,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         if (mapBaseReady) return;
         mapBaseReady = true;
         const g = mapBase.getContext("2d"), { k, X, Z } = MAPV, rnd = P2.rng(MP.seed);
-        g.setTransform(MP.dpr, 0, 0, MP.dpr, 0, 0);
+        g.setTransform(MDPR, 0, 0, MDPR, 0, 0);
         const dk = MP.deckle, edge = [];
         for(let i = 0; i <= 60; i++)edge.push([
             10 + (MW - 20) * i / 60,
@@ -7665,7 +7676,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         const g = map.getContext('2d'), p = H.hero.group.position, { X, Z } = MAPV;
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.drawImage(mapBase, 0, 0);
-        g.setTransform(MP.dpr, 0, 0, MP.dpr, 0, 0);
+        g.setTransform(MDPR, 0, 0, MDPR, 0, 0);
         let x = X(p.x), y = Z(p.z);
         const pulse = 1 + 0.25 * Math.sin(performance.now() / 300), x0 = x, y0 = y;
         {
@@ -8680,6 +8691,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
             const stop = FR.stopNear(p.x, p.z);
             const say = `${FR.on() && (FR.isle() || FR.open() > 0.5) ? FR.isle() ? '西湖 · 登岛线' : '西湖 · 湖心' : isleNow ? `${IC.name} · ${ISL.placeAt(p.x, p.z)}` : `${placeAt(st.s)} · 环湖 ${layout.progress(st.s).toFixed(1)}%`} · ${FR.on() ? FR.hud() : st.mode.id === 'bike' ? '骑行' : brisk.k > 0.5 ? '快走' : '步行'}${rt ? ` · ${rt.name}租车点：按 B ${st.mode.id === 'bike' ? '还车' : '租车'}` : stop ? ` · ${stop.name}：${st.mode.id === 'bike' ? '还了车才能上船' : isleNow ? `按 B 接着环湖 · 按 I 直接回${FR.stops[FR.home()].name}` : `按 B 环湖（停三潭印月）· 按 I 直达三潭印月`}` : ''}`;
             hud.textContent = TOUCH.on ? TOUCH.words(say).replace(/ · (?=[^·]*：)/, '\n') : say;
+            if (LITE) freeSome();
             if (TOUCH.on) TOUCH.update(touchState(!!stop, !!rt));
             drawMap();
         }
@@ -9083,6 +9095,7 @@ export async function build({ C, PAL, LT, L, LF, SND, TG, EG, BO, CP, SH, TR, FE
         return out;
     };
     window.__lake = {
+        lite: liteStats,
         touch: ()=>TOUCH,
         routeRuns,
         farRidge: ()=>{

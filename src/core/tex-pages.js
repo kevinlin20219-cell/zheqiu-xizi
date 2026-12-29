@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dropCopied } from './lite.js';
 const PAGES = {};
 export const setPages = (p)=>Object.assign(PAGES, p);
 const done = new WeakSet(), kept = [];
@@ -97,7 +98,7 @@ function paint(page) {
             done.add(t);
             stats.packed++;
         }
-        kept.push(c);
+        if (!dropCopied(c)) kept.push(c);
     }
     stats.pages++;
 }

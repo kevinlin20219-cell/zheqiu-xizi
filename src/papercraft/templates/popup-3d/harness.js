@@ -108,7 +108,7 @@ export function createHarness({ bounds = {
 }, heroHeight = 3.6, light = {}, lens = {}, walk: walkOpts = {
     step: 0.75,
     radius: 0.6
-}, moods = MOODS, play = false, focus = null, mood = null, stock = '#f7f0e2', walkArea = null, camBox = null, paper: paperOpts = {}, size = null, aspect = null, subject = null, rotate = false, autoOpen = true, flapVoicing = null, roam = false, crossTurn = 24, pixelBudget = 1920 * 1200 } = {}) {
+}, moods = MOODS, play = false, focus = null, mood = null, stock = '#f7f0e2', walkArea = null, camBox = null, paper: paperOpts = {}, size = null, aspect = null, subject = null, rotate = false, autoOpen = true, flapVoicing = null, roam = false, crossTurn = 24, pixelBudget = 1920 * 1200, print = null } = {}) {
     const T0 = performance.now();
     const printLog = new Map();
     let printN = 0, printMs = 0, printPx = 0;
@@ -315,7 +315,7 @@ export function createHarness({ bounds = {
     }
     const target = aimed(LENS);
     const camera = new THREE.PerspectiveCamera(LENS.fovY, LENS.aspect, 5, 600);
-    const PRINT = Number(Q.get('res')) || Math.min(2.5, Math.max(1, (SIZE ? LENS.mag * Math.min(...SIZE) : 1080) / (2 * view.dist * Math.tan(rad(view.fov / 2))) / 35.4));
+    const PRINT = Number(Q.get('res')) || print || Math.min(2.5, Math.max(1, (SIZE ? LENS.mag * Math.min(...SIZE) : 1080) / (2 * view.dist * Math.tan(rad(view.fov / 2))) / 35.4));
     setPrintScale(PRINT);
     const frame = {
         w: box0.w,

@@ -95,7 +95,7 @@ export function startBook({ BK, PAL, FONT, PS = null }) {
     };
     G.pw = G.vw * P.w;
     G.ph = G.pw * P.aspect;
-    G.bw = G.pw * (1 - 2 * P.plateMargin);
+    G.bw = Math.min(G.pw * (1 - 2 * P.plateMargin), G.ph * P.plateTall * G.vw / G.vh);
     G.bh = G.bw * G.vh / G.vw;
     G.bx = (G.pw - G.bw) / 2;
     G.by = (G.ph - G.bh) / 2;
